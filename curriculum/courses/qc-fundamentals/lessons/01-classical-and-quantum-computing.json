@@ -1,0 +1,118 @@
+{
+  "id": "lesson-qc-classical-vs-quantum",
+  "course_id": "course-qc-fundamentals",
+  "section_id": "sec-qc-foundations",
+  "slug": "classical-and-quantum-computing",
+  "title": "Classical and Quantum Computing",
+  "summary": "Compare deterministic classical bits, probabilistic bits, and quantum bits to understand what makes quantum computation fundamentally different.",
+  "difficulty": "beginner",
+  "estimated_minutes": 15,
+  "sort_order": 0,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["classical-bits", "probabilistic-computing", "quantum-computing", "interference"],
+  "prerequisites": ["Familiarity with binary digits (0 and 1)"],
+  "learning_objectives": [
+    "Distinguish deterministic classical bits, probabilistic bits, and qubits.",
+    "Explain why quantum advantage comes from interference rather than checking every answer at once.",
+    "Recognize problem classes where quantum algorithms are and are not expected to outperform classical computers."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information (10th Anniversary Edition)",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Chapter 1: Introduction and overview of quantum computation."
+    },
+    {
+      "title": "IBM Quantum Learning — Basics of Quantum Information",
+      "author": "John Watrous / IBM Quantum",
+      "source": "IBM Quantum Documentation",
+      "url": "https://learning.quantum.ibm.com/course/basics-of-quantum-information"
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Why a New Model of Computation?"
+    },
+    {
+      "type": "paragraph",
+      "text": "Every laptop, phone, and supercomputer operates on classical information: voltages, magnetic domains, or charges representing either \\(0\\) or \\(1\\). Classical computation has scaled remarkably well, yet certain physical systems—molecules, materials, and structured mathematical problems—require resources that grow exponentially on known classical algorithms."
+    },
+    {
+      "type": "paragraph",
+      "text": "Quantum computing does not make processors simply clock faster. Instead, it uses physical systems governed by quantum mechanics as information carriers, changing the mathematical rules by which states combine, evolve, and produce measurement outcomes."
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "classical-vs-quantum-bit",
+      "caption": "Comparison of a classical deterministic bit (always 0 or 1), a probabilistic coin bit (non-negative probabilities summing to 1), and a qubit (complex amplitudes whose squared magnitudes sum to 1).",
+      "alt_text": "Three side-by-side diagrams contrasting a classical bit fixed at 0 or 1, a probabilistic bit weighted between 0 and 1, and a qubit described by a vector on a sphere with complex amplitudes alpha and beta."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Three Levels of Information"
+    },
+    {
+      "type": "list",
+      "style": "ordered",
+      "items": [
+        "Deterministic classical bit: holds exactly one value, \\(0\\) or \\(1\\). Logic gates like NOT and AND map definite input bits to definite output bits.",
+        "Probabilistic bit: described by non-negative real probabilities \\(p_0, p_1 \\ge 0\\) with \\(p_0 + p_1 = 1\\). Because probabilities are non-negative, alternative paths to an outcome can only add together.",
+        "Quantum bit (qubit): described by complex probability amplitudes \\(\\alpha, \\beta \\in \\mathbb{C}\\) satisfying \\(|\\alpha|^2 + |\\beta|^2 = 1\\). Because amplitudes carry signs and phases, different paths to the same outcome can reinforce or cancel each other."
+      ]
+    },
+    {
+      "type": "callout",
+      "tone": "misconception",
+      "title": "Common Misconception: 'Checking all answers at once'",
+      "text": "Popular explanations often claim a quantum computer tries every possible answer simultaneously and magically reads out the right one. This is misleading. While a state can place nonzero amplitude on many basis states at once, a single measurement still returns only one classical outcome sampled according to its probability. Speedups require carefully designed interference that cancels wrong paths and amplifies the right one."
+    },
+    {
+      "type": "math",
+      "latex": "p_0 + p_1 = 1 \\quad \\text{(probabilistic bit)} \\qquad \\text{vs.} \\qquad |\\alpha|^2 + |\\beta|^2 = 1 \\quad \\text{(qubit)}",
+      "label": "Normalization Comparison",
+      "caption": "Both models yield valid probabilities summing to 1 when observed, but qubits evolve linearly on amplitudes rather than directly on probabilities."
+    },
+    {
+      "type": "worked_example",
+      "title": "Why negative amplitudes matter",
+      "problem": "Compare two successive coin flips against applying two Hadamard operations (which we will meet formally in Lesson 6) to a qubit.",
+      "steps": [
+        {
+          "explanation": "Flip a fair classical coin once: you get heads (0) or tails (1) with probability 0.5 each. Flip it again independently: you still have 0.5 probability of 0 and 0.5 probability of 1.",
+          "latex": "P_{\\text{classical}}(0) = \\tfrac{1}{2}\\cdot\\tfrac{1}{2} + \\tfrac{1}{2}\\cdot\\tfrac{1}{2} = \\tfrac{1}{2}"
+        },
+        {
+          "explanation": "In a quantum system with amplitudes of opposite sign on the second step, the two paths leading to outcome 1 have equal magnitude and opposite sign, so they cancel out completely.",
+          "latex": "\\alpha_1 = \\tfrac{1}{2} - \\tfrac{1}{2} = 0, \\qquad \\alpha_0 = \\tfrac{1}{2} + \\tfrac{1}{2} = 1"
+        }
+      ],
+      "conclusion": "Interference transforms an apparently random 50/50 intermediate state back into a deterministic outcome \\(P(0) = 1\\). Classical probabilities cannot cancel to zero this way."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Realistic Expectations for Quantum Computers"
+    },
+    {
+      "type": "paragraph",
+      "text": "Quantum computers are specialized co-processors, not replacements for everyday software. Tasks like editing documents, serving web pages, or rendering video remain far cheaper and faster classically. Quantum algorithms are actively studied for quantum chemistry simulation, certain structured mathematical problems, and specialized optimization or linear-algebra subroutines."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Classical bits are definite states (0 or 1); probabilistic bits combine non-negative probabilities; qubits combine complex amplitudes.",
+        "Quantum amplitudes can cancel (destructive interference) or reinforce (constructive interference), which classical probabilities cannot do.",
+        "A quantum computer still produces only one sampled classical bitstring per measurement—interference is what makes quantum algorithms useful.",
+        "Quantum computers complement classical hardware rather than replacing it for general-purpose computing."
+      ]
+    }
+  ]
+}

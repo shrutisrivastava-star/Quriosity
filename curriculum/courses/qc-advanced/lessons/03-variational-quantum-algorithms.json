@@ -1,0 +1,80 @@
+{
+  "id": "lesson-qca-variational-algorithms",
+  "course_id": "course-qc-advanced",
+  "section_id": "sec-qca-transforms-applications",
+  "slug": "variational-quantum-algorithms",
+  "title": "Variational Quantum Algorithms",
+  "summary": "Learn how hybrid quantum-classical algorithms like VQE and QAOA combine parameterized circuits with classical optimization on near-term hardware.",
+  "difficulty": "advanced",
+  "estimated_minutes": 25,
+  "sort_order": 2,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["variational-algorithms", "vqe", "qaoa", "hybrid-computing", "nisq"],
+  "prerequisites": ["Quantum Fourier Transform", "Basic optimization concepts"],
+  "learning_objectives": [
+    "Trace the hybrid quantum-classical feedback loop used in VQE and QAOA.",
+    "Explain the variational principle that underpins ground-state energy estimation.",
+    "Identify major open challenges such as hardware noise, measurement overhead, and barren plateaus."
+  ],
+  "sources": [
+    {
+      "title": "Variational quantum algorithms",
+      "author": "M. Cerezo et al.",
+      "source": "Nature Reviews Physics 3, 625–644 (2021)"
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "The Hybrid Quantum–Classical Loop"
+    },
+    {
+      "type": "paragraph",
+      "text": "Current quantum processors have limited qubit counts and suffer from gate errors and decoherence, so deep fault-tolerant circuits like Shor's algorithm cannot yet run at useful scale. Variational Quantum Algorithms (VQAs) adapt to this constraint by keeping the quantum circuit short and parameterized (called an ansatz), delegating the parameter updates to a classical optimizer."
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "vqa-hybrid-loop",
+      "caption": "VQA feedback loop: a parameterized circuit U(θ) prepares a trial state, repeated measurements estimate the cost expectation value ⟨H⟩, and a classical optimizer proposes updated parameters θ'.",
+      "alt_text": "Hybrid loop diagram connecting a quantum processor running parameterized circuit U(theta) and measurement, outputting expectation value <H> to a classical optimizer, which updates parameters theta."
+    },
+    {
+      "type": "math",
+      "latex": "E(\\vec{\\theta}) = \\langle \\psi(\\vec{\\theta}) | \\hat{H} | \\psi(\\vec{\\theta}) \\rangle \\ge E_0",
+      "label": "The Variational Principle",
+      "caption": "For any valid trial state |ψ(θ)⟩, the expected energy under Hamiltonian Ĥ is guaranteed to be an upper bound on the true ground-state energy E₀."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Two Prominent Families"
+    },
+    {
+      "type": "list",
+      "style": "bullet",
+      "items": [
+        "VQE (Variational Quantum Eigensolver): prepares trial molecular or material wavefunctions on a quantum processor to approximate the lowest-energy eigenvalue of a Hamiltonian.",
+        "QAOA (Quantum Approximate Optimization Algorithm): alternates problem-specific cost layers and mixing layers to sample candidate solutions for combinatorial optimization problems."
+      ]
+    },
+    {
+      "type": "callout",
+      "tone": "warning",
+      "title": "Honest Limitations and Open Research Challenges",
+      "text": "Variational algorithms are active research tools—not guaranteed speedups. Practitioners must contend with gate noise, large numbers of measurement shots required to estimate expectation values accurately, and 'barren plateaus' where cost-function gradients vanish exponentially with qubit count, stalling classical optimization."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "VQAs pair short parameterized quantum circuits with classical optimization loops.",
+        "The variational principle guarantees \\(E(\\vec{\\theta}) \\ge E_0\\), turning ground-state estimation into minimization.",
+        "Barren plateaus, noise, and shot-count overhead remain significant open challenges when evaluating near-term quantum advantage claims."
+      ]
+    }
+  ]
+}

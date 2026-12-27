@@ -1,0 +1,71 @@
+{
+  "id": "course-qc-fundamentals",
+  "slug": "quantum-computing-fundamentals",
+  "title": "Quantum Computing Fundamentals",
+  "subtitle": "From classical bits to qubits, superposition, measurement, gates, and the Bloch sphere.",
+  "description": "Build a rigorous yet intuitive foundation in single-qubit quantum mechanics. You will contrast classical bits with qubits, learn Dirac notation, distinguish amplitudes from probabilities, apply fundamental quantum gates, and visualize pure single-qubit states on the Bloch sphere.",
+  "difficulty": "beginner",
+  "topics": [
+    "qubits",
+    "dirac-notation",
+    "superposition",
+    "measurement",
+    "quantum-gates",
+    "bloch-sphere"
+  ],
+  "prerequisites": [
+    "Basic algebra and trigonometry (sine, cosine, vectors)",
+    "Familiarity with binary numbers (0 and 1)",
+    "No prior physics or quantum computing background required"
+  ],
+  "learning_outcomes": [
+    "Explain how quantum states differ from classical bits and probabilistic bits.",
+    "Read and manipulate single-qubit state vectors using Dirac ket-bra notation.",
+    "Distinguish complex probability amplitudes, global phase, relative phase, and measurement probabilities.",
+    "Apply fundamental single-qubit gates (X, Y, Z, H, S, T) and verify how they transform states.",
+    "Interpret pure single-qubit states geometrically on the Bloch sphere."
+  ],
+  "estimated_minutes": 115,
+  "sort_order": 0,
+  "is_published": true,
+  "is_retired": false,
+  "sections": [
+    {
+      "id": "sec-qc-foundations",
+      "slug": "bits-qubits-and-notation",
+      "title": "Bits, Qubits & Notation",
+      "description": "Establish the conceptual and mathematical language used throughout quantum computing.",
+      "sort_order": 0,
+      "is_published": true,
+      "lessons": [
+        "lessons/01-classical-and-quantum-computing.json",
+        "lessons/02-understanding-qubits.json",
+        "lessons/03-dirac-notation-and-quantum-states.json"
+      ]
+    },
+    {
+      "id": "sec-qc-behavior",
+      "slug": "superposition-and-measurement",
+      "title": "Superposition & Measurement",
+      "description": "Understand linear combinations, Born's rule, and the boundary between evolution and observation.",
+      "sort_order": 1,
+      "is_published": true,
+      "lessons": [
+        "lessons/04-superposition.json",
+        "lessons/05-measurement-and-probability.json"
+      ]
+    },
+    {
+      "id": "sec-qc-gates-geometry",
+      "slug": "gates-and-the-bloch-sphere",
+      "title": "Gates & the Bloch Sphere",
+      "description": "Transform single-qubit states with unitary operators and inspect them geometrically.",
+      "sort_order": 2,
+      "is_published": true,
+      "lessons": [
+        "lessons/06-fundamental-quantum-gates.json",
+        "lessons/07-the-bloch-sphere.json"
+      ]
+    }
+  ]
+}

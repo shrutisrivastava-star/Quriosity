@@ -1,0 +1,84 @@
+{
+  "id": "lesson-qsa-deutsch-jozsa",
+  "course_id": "course-qc-systems-and-algorithms",
+  "section_id": "sec-qsa-algorithms",
+  "slug": "deutsch-jozsa-algorithm",
+  "title": "Deutsch–Jozsa Algorithm",
+  "summary": "See your first provable quantum query separation: determine whether a black-box Boolean function is constant or balanced in a single oracle query.",
+  "difficulty": "intermediate",
+  "estimated_minutes": 25,
+  "sort_order": 0,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["deutsch-jozsa", "phase-kickback", "oracle", "interference"],
+  "prerequisites": ["Understanding Quantum Circuits"],
+  "learning_objectives": [
+    "State the constant-vs-balanced promise problem precisely.",
+    "Trace how Hadamard gates and phase kickback encode global function properties into relative phases.",
+    "Verify why measuring all zeros guarantees a constant function while any nonzero bitstring guarantees a balanced function."
+  ],
+  "sources": [
+    {
+      "title": "Rapid solution of problems by quantum computation",
+      "author": "David Deutsch & Richard Jozsa",
+      "source": "Proceedings of the Royal Society A (1992)",
+      "note": "Original formulation of the Deutsch–Jozsa promise problem."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "The Constant vs. Balanced Promise"
+    },
+    {
+      "type": "paragraph",
+      "text": "You are given an oracle computing an unknown Boolean function \\(f: \\{0, 1\\}^n \\to \\{0, 1\\}\\) with a strict promise: \\(f\\) is either constant (returns the same bit for every input) or balanced (returns 0 for exactly half the inputs and 1 for the other half). Deterministically, a classical computer needs up to \\(2^{n-1} + 1\\) queries in the worst case to be 100% certain. The Deutsch–Jozsa algorithm solves it with certainty in just 1 quantum oracle query."
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "deutsch-jozsa-circuit",
+      "caption": "Deutsch–Jozsa circuit: prepare an n-qubit input register in |+⟩⊗n and an ancilla qubit in |−⟩, query the phase oracle Uf once, apply H⊗n to the input register, and measure.",
+      "alt_text": "Circuit showing n input qubits initialized to |0>, passing through H gates, entering oracle Uf with an ancilla qubit prepared in |-> via X and H, followed by H gates and measurements on the n input qubits."
+    },
+    {
+      "type": "math",
+      "latex": "|\\psi_{\\text{final}}\\rangle = \\sum_{z \\in \\{0,1\\}^n} \\left[ \\frac{1}{2^n} \\sum_{x \\in \\{0,1\\}^n} (-1)^{f(x) + x \\cdot z} \\right] |z\\rangle",
+      "label": "Amplitude Before Measurement",
+      "caption": "Consider the amplitude of the all-zeros state |z⟩ = |0…0⟩: it equals (1/2ⁿ) Σ (-1)^f(x)."
+    },
+    {
+      "type": "worked_example",
+      "title": "Evaluating the amplitude of |0…0⟩",
+      "problem": "Evaluate the amplitude \\(a_{0\\cdots 0} = \\frac{1}{2^n} \\sum_x (-1)^{f(x)}\\) for both promised cases.",
+      "steps": [
+        {
+          "explanation": "If \\(f\\) is constant (all 0 or all 1), every term in the sum has the exact same sign (+1 or −1).",
+          "latex": "a_{0\\cdots 0} = \\pm \\frac{2^n}{2^n} = \\pm 1 \\implies P(0\\cdots 0) = |\\pm 1|^2 = 1"
+        },
+        {
+          "explanation": "If \\(f\\) is balanced, exactly half the terms are +1 and half are −1, so they cancel identically.",
+          "latex": "a_{0\\cdots 0} = \\frac{2^{n-1} - 2^{n-1}}{2^n} = 0 \\implies P(0\\cdots 0) = 0"
+        }
+      ],
+      "conclusion": "A single measurement yields \\(00\\cdots 0\\) with 100% probability if and only if \\(f\\) is constant, and never yields \\(00\\cdots 0\\) if \\(f\\) is balanced."
+    },
+    {
+      "type": "callout",
+      "tone": "info",
+      "title": "Deterministic vs. Randomized Classical Context",
+      "text": "While Deutsch–Jozsa offers an exponential separation over worst-case deterministic classical queries, a randomized classical algorithm can distinguish constant from balanced with high confidence (say 99.9%) in just a small constant number of queries. Its primary value is teaching how phase kickback and interference extract global properties."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Deutsch–Jozsa distinguishes constant from balanced promised Boolean functions with 1 quantum query.",
+        "The ancilla qubit in \\(|-\\rangle\\) converts bit-flip outputs \\(f(x)\\) into phase factors \\((-1)^{f(x)}\\).",
+        "Global destructive interference cancels \\(|0\\cdots 0\\rangle\\) completely whenever \\(f\\) is balanced."
+      ]
+    }
+  ]
+}

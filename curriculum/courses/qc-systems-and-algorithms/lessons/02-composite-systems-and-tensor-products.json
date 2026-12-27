@@ -1,0 +1,80 @@
+{
+  "id": "lesson-qsa-tensor-products",
+  "course_id": "course-qc-systems-and-algorithms",
+  "section_id": "sec-qsa-multiqubit",
+  "slug": "composite-systems-and-tensor-products",
+  "title": "Composite Systems and Tensor Products",
+  "summary": "Combine individual qubits and quantum gates mathematically using tensor (Kronecker) products and see why state spaces grow exponentially.",
+  "difficulty": "intermediate",
+  "estimated_minutes": 20,
+  "sort_order": 1,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["tensor-products", "kronecker-product", "hilbert-space", "scaling"],
+  "prerequisites": ["Entanglement"],
+  "learning_objectives": [
+    "Compute the tensor product of two single-qubit state vectors and two 2×2 gate matrices.",
+    "State the dimensionality of an n-qubit pure state vector (2ⁿ complex amplitudes).",
+    "Distinguish product states from entangled states inside the 4D two-qubit space."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Section 2.1.7: Tensor products."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "definition",
+      "term": "Tensor Product (⊗)",
+      "text": "When two quantum systems with state spaces \\(\\mathbb{C}^m\\) and \\(\\mathbb{C}^n\\) are considered together, the composite system lives in the tensor-product space \\(\\mathbb{C}^{m \\cdot n}\\). For qubits, combining \\(n\\) qubits yields a state vector with \\(2^n\\) complex amplitudes.",
+      "latex": "\\begin{bmatrix} a_0 \\\\ a_1 \\end{bmatrix} \\otimes \\begin{bmatrix} b_0 \\\\ b_1 \\end{bmatrix} = \\begin{bmatrix} a_0 b_0 \\\\ a_0 b_1 \\\\ a_1 b_0 \\\\ a_1 b_1 \\end{bmatrix}"
+    },
+    {
+      "type": "paragraph",
+      "text": "Because the dimension doubles with every added qubit, a 2-qubit state has 4 amplitudes, a 10-qubit state has 1,024 amplitudes, and a 50-qubit state has over \\(10^{15}\\) complex amplitudes. This exponential state-space growth explains why brute-force statevector simulation on classical RAM quickly becomes infeasible—yet remember, exponential space does not by itself guarantee exponential algorithmic speedup."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Parallel Gates via Tensor Products"
+    },
+    {
+      "type": "math",
+      "latex": "(H \\otimes I)(|0\\rangle \\otimes |0\\rangle) = (H|0\\rangle) \\otimes (I|0\\rangle) = |+\\rangle \\otimes |0\\rangle = \\frac{1}{\\sqrt{2}}(|00\\rangle + |10\\rangle)",
+      "label": "Factorized Gate Action",
+      "caption": "When single-qubit gates act independently on separate wires, their combined operator is the Kronecker product of the individual gate matrices."
+    },
+    {
+      "type": "worked_example",
+      "title": "Computing H ⊗ I as a 4×4 matrix",
+      "problem": "Expand \\(H \\otimes I\\) explicitly into a 4×4 matrix.",
+      "steps": [
+        {
+          "explanation": "Multiply each scalar entry of \\(H\\) by the entire \\(2 \\times 2\\) identity matrix \\(I\\).",
+          "latex": "H \\otimes I = \\frac{1}{\\sqrt{2}} \\begin{bmatrix} 1 \\cdot I & 1 \\cdot I \\\\ 1 \\cdot I & -1 \\cdot I \\end{bmatrix} = \\frac{1}{\\sqrt{2}} \\begin{bmatrix} 1 & 0 & 1 & 0 \\\\ 0 & 1 & 0 & 1 \\\\ 1 & 0 & -1 & 0 \\\\ 0 & 1 & 0 & -1 \\end{bmatrix}"
+        }
+      ],
+      "conclusion": "Applying this matrix to \\(|00\\rangle = [1, 0, 0, 0]^T\\) selects the first column, giving \\(\\frac{1}{\\sqrt{2}}[1, 0, 1, 0]^T = \\frac{1}{\\sqrt{2}}(|00\\rangle + |10\\rangle)\\)—a separable product state."
+    },
+    {
+      "type": "callout",
+      "tone": "tip",
+      "title": "Watch Your Qubit Ordering Convention!",
+      "text": "Textbooks often write \\(|q_0 q_1\\rangle\\) (big-endian, leftmost qubit is index 0), whereas software SDKs like Qiskit print bitstrings in little-endian order \\(|q_1 q_0\\rangle\\). Always confirm the bit-order convention before comparing statevector indices against simulator output."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Composite quantum systems combine via the tensor product \\(\\otimes\\); an \\(n\\)-qubit state has \\(2^n\\) complex amplitudes.",
+        "Parallel single-qubit gates correspond to Kronecker products of their matrices.",
+        "Always check big-endian vs. little-endian qubit ordering conventions when reading multi-qubit statevectors."
+      ]
+    }
+  ]
+}

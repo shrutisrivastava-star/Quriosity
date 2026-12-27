@@ -1,0 +1,101 @@
+{
+  "id": "lesson-qc-fundamental-gates",
+  "course_id": "course-qc-fundamentals",
+  "section_id": "sec-qc-gates-geometry",
+  "slug": "fundamental-quantum-gates",
+  "title": "Fundamental Quantum Gates",
+  "summary": "Explore unitary single-qubit gates—Pauli X, Y, Z, Hadamard H, and phase gates S and T—and test how relative phase affects basis-changed measurement.",
+  "difficulty": "beginner",
+  "estimated_minutes": 20,
+  "sort_order": 0,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["quantum-gates", "unitary-matrices", "pauli-gates", "hadamard", "phase-gates"],
+  "prerequisites": ["Measurement and Probability", "Dirac Notation and Quantum States"],
+  "learning_objectives": [
+    "Verify that quantum gates are unitary matrices preserving state normalization.",
+    "Write the matrix definitions and actions of X, Y, Z, H, S, and T gates.",
+    "Demonstrate experimentally that Z and S phases alter outcomes after a subsequent Hadamard gate."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Section 1.3.1: Single-qubit gates."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "definition",
+      "term": "Unitary Operator",
+      "text": "Every valid closed-system quantum gate is represented by a unitary matrix \\(U\\), meaning its conjugate transpose equals its inverse. Unitarity guarantees two properties: every quantum gate is reversible, and every normalized state stays normalized.",
+      "latex": "U^\\dagger U = U U^\\dagger = I"
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "The Pauli Gates (X, Y, Z)"
+    },
+    {
+      "type": "math",
+      "latex": "X = \\begin{bmatrix} 0 & 1 \\\\ 1 & 0 \\end{bmatrix}, \\qquad Y = \\begin{bmatrix} 0 & -i \\\\ i & 0 \\end{bmatrix}, \\qquad Z = \\begin{bmatrix} 1 & 0 \\\\ 0 & -1 \\end{bmatrix}",
+      "label": "Pauli Matrices",
+      "caption": "X is the quantum bit-flip (NOT) gate; Z is the phase-flip gate (leaves |0⟩ unchanged and sends |1⟩ to −|1⟩); Y combines bit and phase flips."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Hadamard (H) and Phase Gates (S, T)"
+    },
+    {
+      "type": "math",
+      "latex": "H = \\frac{1}{\\sqrt{2}} \\begin{bmatrix} 1 & 1 \\\\ 1 & -1 \\end{bmatrix}, \\qquad S = \\begin{bmatrix} 1 & 0 \\\\ 0 & i \\end{bmatrix}, \\qquad T = \\begin{bmatrix} 1 & 0 \\\\ 0 & e^{i\\pi/4} \\end{bmatrix}",
+      "label": "Hadamard and Phase Gates",
+      "caption": "H creates equal superpositions and swaps the Z and X bases. S adds a π/2 relative phase to |1⟩; T adds a π/4 relative phase to |1⟩ (note that S² = Z and T² = S)."
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "single-qubit-gates-circuit",
+      "caption": "Applying H–Z–H to |0⟩ maps |0⟩ → |+⟩ → |−⟩ → |1⟩, turning an invisible relative phase flip into a deterministic bit flip.",
+      "alt_text": "Quantum wire starting at |0>, passing through H, Z, and H gates, ending at |1> with intermediate states |+> and |-> labeled."
+    },
+    {
+      "type": "interactive_demo",
+      "demo_id": "single-qubit-gate-explorer",
+      "title": "Single-Qubit Gate Explorer",
+      "description": "Illustrative mathematical explorer: choose a starting state and apply H, X, Y, Z, S, or T sequentially. Try |0⟩ → H → Z → H to prove directly that relative phase changes measurement outcomes once the basis changes."
+    },
+    {
+      "type": "worked_example",
+      "title": "Proving HZH = X step by step",
+      "problem": "Trace the effect of the gate sequence \\(H Z H\\) on input \\(|0\\rangle\\).",
+      "steps": [
+        {
+          "explanation": "Apply the first Hadamard gate to \\(|0\\rangle\\).",
+          "latex": "H|0\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle + |1\\rangle) = |+\\rangle"
+        },
+        {
+          "explanation": "Apply the phase-flip Z gate. It leaves \\(|0\\rangle\\) alone and flips the sign of \\(|1\\rangle\\).",
+          "latex": "Z|+\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle - |1\\rangle) = |-\\rangle"
+        },
+        {
+          "explanation": "Apply the second Hadamard gate. The two amplitudes on \\(|0\\rangle\\) cancel, while the two on \\(|1\\rangle\\) reinforce.",
+          "latex": "H|-\\rangle = \\frac{1}{2}\\big((|0\\rangle + |1\\rangle) - (|0\\rangle - |1\\rangle)\\big) = |1\\rangle"
+        }
+      ],
+      "conclusion": "Although \\(Z\\) alone never changes Z-basis probabilities, sandwiching it between Hadamard gates converts the phase flip into a bit flip: \\(H Z H = X\\)."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "All closed-system quantum gates are unitary (\\(U^\\dagger U = I\\)), preserving normalization and reversibility.",
+        "X flips basis states, Z flips relative phase, Y does both (up to global phase), and H converts between Z and X bases.",
+        "S (\\(\\pi/2\\)) and T (\\(\\pi/4\\)) introduce finer relative phases that drive quantum interference circuits."
+      ]
+    }
+  ]
+}

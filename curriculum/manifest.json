@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "title": "Quriosity V1 Quantum Computing Curriculum",
+  "description": "Structured beginner, intermediate, and advanced quantum computing courses with verified mathematical notation and illustrative demonstrations.",
+  "courses": [
+    "courses/qc-fundamentals/course.json",
+    "courses/qc-systems-and-algorithms/course.json",
+    "courses/qc-advanced/course.json"
+  ]
+}

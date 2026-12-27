@@ -1,0 +1,83 @@
+{
+  "id": "lesson-qsa-quantum-circuits",
+  "course_id": "course-qc-systems-and-algorithms",
+  "section_id": "sec-qsa-multiqubit",
+  "slug": "understanding-quantum-circuits",
+  "title": "Understanding Quantum Circuits",
+  "summary": "Learn to read circuit diagrams, trace multi-qubit gates (CNOT, CZ, SWAP), and apply matrix multiplication in the correct order.",
+  "difficulty": "intermediate",
+  "estimated_minutes": 18,
+  "sort_order": 2,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["quantum-circuits", "cnot", "cz", "swap", "matrix-order"],
+  "prerequisites": ["Composite Systems and Tensor Products"],
+  "learning_objectives": [
+    "Read quantum circuit wires from left to right and translate them into right-to-left matrix products.",
+    "Explain the behavior of CNOT (CX), CZ, and SWAP two-qubit gates.",
+    "Recognize key circuit identities such as CX + H phase kickback."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Section 1.3.2 & Section 4.3: Multiple-qubit and controlled operations."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Time Flows Left to Right, Matrices Multiply Right to Left"
+    },
+    {
+      "type": "paragraph",
+      "text": "In a quantum circuit diagram, each horizontal line represents a qubit evolving in time from left to right. When gate \\(A\\) appears before gate \\(B\\) on the diagram, the state becomes \\(B(A|\\psi\\rangle) = (BA)|\\psi\\rangle\\). Keeping track of that reversal prevents almost every circuit algebra mistake."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Core Two-Qubit Gates"
+    },
+    {
+      "type": "math",
+      "latex": "\\mathrm{CNOT} = \\begin{bmatrix} 1 & 0 & 0 & 0 \\\\ 0 & 1 & 0 & 0 \\\\ 0 & 0 & 0 & 1 \\\\ 0 & 0 & 1 & 0 \\end{bmatrix}, \\qquad \\mathrm{CZ} = \\begin{bmatrix} 1 & 0 & 0 & 0 \\\\ 0 & 1 & 0 & 0 \\\\ 0 & 0 & 1 & 0 \\\\ 0 & 0 & 0 & -1 \\end{bmatrix}, \\qquad \\mathrm{SWAP} = \\begin{bmatrix} 1 & 0 & 0 & 0 \\\\ 0 & 0 & 1 & 0 \\\\ 0 & 1 & 0 & 0 \\\\ 0 & 0 & 0 & 1 \\end{bmatrix}",
+      "label": "Standard Two-Qubit Matrices",
+      "caption": "CNOT flips the target when the control is |1⟩; CZ flips the phase of |11⟩ (completely symmetric between the two qubits); SWAP exchanges the states of two qubits."
+    },
+    {
+      "type": "worked_example",
+      "title": "Phase Kickback with CNOT",
+      "problem": "What happens when you apply \\(\\mathrm{CNOT}\\) to \\(|+\\rangle|{-}\\rangle\\) (first qubit control, second qubit target)?",
+      "steps": [
+        {
+          "explanation": "Expand the control qubit in the computational basis.",
+          "latex": "|+\\rangle|-\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle|-\\rangle + |1\\rangle|-\\rangle)"
+        },
+        {
+          "explanation": "Apply CNOT: when control is 0, target stays \\(|-\\rangle\\); when control is 1, \\(X|-\\rangle = -|-\\rangle\\).",
+          "latex": "\\mathrm{CNOT}(|+\\rangle|-\\rangle) = \\frac{1}{\\sqrt{2}}(|0\\rangle|-\\rangle - |1\\rangle|-\\rangle) = |-\\rangle|-\\rangle"
+        }
+      ],
+      "conclusion": "Amazingly, the target qubit appears unchanged while the −1 phase 'kicks back' onto the control qubit, turning \\(|+\\rangle\\) into \\(|-\\rangle\\). Phase kickback powers Deutsch–Jozsa, Grover's oracle, and quantum phase estimation."
+    },
+    {
+      "type": "callout",
+      "tone": "info",
+      "title": "Verifying Two-Qubit Gate Matrices",
+      "text": "The SWAP matrix leaves \\(|00\\rangle\\) and \\(|11\\rangle\\) unchanged (diagonal entries 1 in rows 0 and 3) while exchanging \\(|01\\rangle\\) (index 1) and \\(|10\\rangle\\) (index 2). You can confirm every gate matrix above is unitary (\\(U^\\dagger U = I\\)) and self-inverse (\\(U^2 = I\\))."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Circuits read left to right in time, which corresponds to right-to-left matrix multiplication.",
+        "CNOT, CZ, and SWAP are the core two-qubit primitives for creating entanglement and routing qubits.",
+        "Phase kickback transfers a target eigenvalue phase onto a control qubit in superposition."
+      ]
+    }
+  ]
+}

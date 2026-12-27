@@ -1,0 +1,89 @@
+{
+  "id": "lesson-qc-superposition",
+  "course_id": "course-qc-fundamentals",
+  "section_id": "sec-qc-behavior",
+  "slug": "superposition",
+  "title": "Superposition",
+  "summary": "Explore linear combinations of basis states, understand relative phase vs global phase, and experiment with normalized single-qubit states.",
+  "difficulty": "beginner",
+  "estimated_minutes": 18,
+  "sort_order": 0,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["superposition", "relative-phase", "interference", "hadamard-basis"],
+  "prerequisites": ["Dirac Notation and Quantum States"],
+  "learning_objectives": [
+    "Explain superposition precisely as a linear combination of basis states in a vector space.",
+    "Distinguish relative phase from global phase and describe when each affects measurement.",
+    "Adjust a normalized single-qubit state interactively and observe its amplitudes and Born-rule probabilities."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computing Since Democritus",
+      "author": "Scott Aaronson",
+      "source": "Cambridge University Press",
+      "note": "Lecture 9: Quantum mechanics and complex amplitudes."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "definition",
+      "term": "Superposition",
+      "text": "Superposition is the principle that any normalized linear combination of valid quantum states is also a valid quantum state. In the computational basis, any state with both \\(\\alpha \\ne 0\\) and \\(\\beta \\ne 0\\) is a superposition of \\(|0\\rangle\\) and \\(|1\\rangle\\).",
+      "latex": "|\\psi\\rangle = \\cos\\!\\left(\\frac{\\theta}{2}\\right)|0\\rangle + e^{i\\phi}\\sin\\!\\left(\\frac{\\theta}{2}\\right)|1\\rangle"
+    },
+    {
+      "type": "paragraph",
+      "text": "Notice how this polar parameterization automatically enforces normalization for every angle \\(\\theta \\in [0, \\pi]\\) and relative phase \\(\\phi \\in [0, 2\\pi)\\), because \\(\\cos^2(\\theta/2) + |e^{i\\phi}|^2\\sin^2(\\theta/2) = \\cos^2(\\theta/2) + \\sin^2(\\theta/2) = 1\\)."
+    },
+    {
+      "type": "callout",
+      "tone": "misconception",
+      "title": "Superposition Is Basis-Dependent",
+      "text": "Saying a qubit is 'in superposition' is only meaningful relative to a chosen basis! The state \\(|+\\rangle = \\frac{|0\\rangle + |1\\rangle}{\\sqrt{2}}\\) is an equal superposition in the Z-basis \\(\\{|0\\rangle, |1\\rangle\\}\\), yet it is a single definite basis state in the X-basis \\(\\{|+\\rangle, |-\\rangle\\}\\). Conversely, \\(|0\\rangle = \\frac{|+\\rangle + |-\\rangle}{\\sqrt{2}}\\) is a superposition in the X-basis."
+    },
+    {
+      "type": "interactive_demo",
+      "demo_id": "superposition-measurement",
+      "title": "Superposition & Measurement Explorer",
+      "description": "Illustrative single-qubit demonstration: adjust the polar angle θ and relative phase φ to inspect normalized complex amplitudes, Z-basis measurement probabilities, and optional X-basis probabilities. Notice how changing φ alone leaves Z-basis probabilities untouched while altering X-basis interference!"
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "superposition-interference",
+      "caption": "Relative phase φ determines whether the amplitudes of |+⟩ and |−⟩ constructively add toward |0⟩ or destructively cancel when measured after a Hadamard basis change.",
+      "alt_text": "Diagram comparing phase phi = 0 (|+> state giving 100% |0> in X basis) and phase phi = pi (|-> state giving 100% |1> in X basis), while both yield 50/50 in the Z basis."
+    },
+    {
+      "type": "worked_example",
+      "title": "Same Z-probabilities, different quantum states",
+      "problem": "Compare \\(|+\\rangle\\) (\\(\\phi = 0\\)) and \\(|+i\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle + i|1\\rangle)\\) (\\(\\phi = \\pi/2\\)) in the Z-basis.",
+      "steps": [
+        {
+          "explanation": "For \\(|+\\rangle\\), compute squared moduli of both amplitudes.",
+          "latex": "P(0) = \\left|\\frac{1}{\\sqrt{2}}\\right|^2 = \\frac{1}{2}, \\qquad P(1) = \\left|\\frac{1}{\\sqrt{2}}\\right|^2 = \\frac{1}{2}"
+        },
+        {
+          "explanation": "For \\(|+i\\rangle\\), note that \\(|i|^2 = 1\\), so squared moduli are identical.",
+          "latex": "P(0) = \\left|\\frac{1}{\\sqrt{2}}\\right|^2 = \\frac{1}{2}, \\qquad P(1) = \\left|\\frac{i}{\\sqrt{2}}\\right|^2 = \\frac{1}{2}"
+        },
+        {
+          "explanation": "Yet their inner product is less than 1 in magnitude, proving they are genuinely distinct physical states.",
+          "latex": "|\\langle +|+i\\rangle|^2 = \\left|\\frac{1 + i}{2}\\right|^2 = \\frac{2}{4} = \\frac{1}{2} \\ne 1"
+        }
+      ],
+      "conclusion": "A Z-basis measurement alone cannot distinguish \\(|+\\rangle\\), \\(|-\\rangle\\), and \\(|+i\\rangle\\). Relative phase becomes directly observable when you rotate into a different measurement basis."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Superposition means states live in a vector space where normalized linear combinations remain valid states.",
+        "Superposition is always relative to a measurement basis—no state is 'more quantum' than another.",
+        "Relative phase \\(\\phi\\) does not alter Z-basis probabilities, yet it dramatically alters interference and measurements in other bases."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "id": "lesson-qca-qft",
+  "course_id": "course-qc-advanced",
+  "section_id": "sec-qca-transforms-applications",
+  "slug": "quantum-fourier-transform",
+  "title": "Quantum Fourier Transform",
+  "summary": "Understand the Quantum Fourier Transform as a unitary change of basis that translates periodic structure into measurable phase relationships.",
+  "difficulty": "advanced",
+  "estimated_minutes": 25,
+  "sort_order": 0,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["qft", "fourier-transform", "periodicity", "phase-encoding"],
+  "prerequisites": ["Quantum Systems and Algorithms", "Complex exponentials"],
+  "learning_objectives": [
+    "Write the mathematical definition of the n-qubit Quantum Fourier Transform.",
+    "Explain why QFT uses O(n²) gates while still not directly accelerating general classical FFT readout.",
+    "Connect QFT to the single-qubit Hadamard gate as its simplest n = 1 case."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Chapter 5: The quantum Fourier transform and its applications."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "The Fourier Transform on Quantum Amplitudes"
+    },
+    {
+      "type": "paragraph",
+      "text": "The classical Discrete Fourier Transform (DFT) maps a vector of complex numbers into frequency components. The Quantum Fourier Transform (QFT) performs the exact same linear unitary transformation on the \\(2^n\\) complex amplitudes of an \\(n\\)-qubit quantum state."
+    },
+    {
+      "type": "math",
+      "latex": "\\mathrm{QFT}|x\\rangle = \\frac{1}{\\sqrt{2^n}} \\sum_{k=0}^{2^n - 1} e^{2\\pi i x k / 2^n} |k\\rangle",
+      "label": "Quantum Fourier Transform Definition",
+      "caption": "Every computational basis state |x⟩ maps to an equal superposition where the binary value of x is encoded into linearly winding relative phases."
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "qft-circuit-overview",
+      "caption": "Illustrative 3-qubit QFT circuit overview: alternating Hadamard gates and controlled phase rotations R₂, R₃ followed by bit-order reversal SWAPs.",
+      "alt_text": "Three-qubit conceptual QFT circuit showing H and controlled rotation gates R2 and R3 cascading across qubits followed by a SWAP gate reversing bit order."
+    },
+    {
+      "type": "worked_example",
+      "title": "QFT for n = 1 qubit equals the Hadamard gate",
+      "problem": "Evaluate the QFT formula for \\(n = 1\\) (so \\(2^n = 2\\)) on \\(|0\\rangle\\) and \\(|1\\rangle\\).",
+      "steps": [
+        {
+          "explanation": "Set \\(x = 0\\): all phase factors equal \\(e^0 = 1\\).",
+          "latex": "\\mathrm{QFT}|0\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle + |1\\rangle) = |+\\rangle = H|0\\rangle"
+        },
+        {
+          "explanation": "Set \\(x = 1\\): for \\(k = 1\\), \\(e^{2\\pi i (1)(1)/2} = e^{i\\pi} = -1\\).",
+          "latex": "\\mathrm{QFT}|1\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle - |1\\rangle) = |-\\rangle = H|1\\rangle"
+        }
+      ],
+      "conclusion": "The Hadamard gate is literally the 1-qubit Quantum Fourier Transform."
+    },
+    {
+      "type": "callout",
+      "tone": "misconception",
+      "title": "Why QFT Doesn't Replace Classical FFT Directly",
+      "text": "The QFT circuit requires only \\(O(n^2)\\) quantum gates—exponentially fewer than the \\(O(n 2^n)\\) operations of the classical Fast Fourier Transform. However, you cannot read out all \\(2^n\\) transformed amplitudes after a single run. QFT is powerful inside larger quantum algorithms (such as phase estimation and period finding) where constructive interference concentrates probability onto a few measurable frequencies."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "QFT performs the unitary Discrete Fourier Transform directly on quantum amplitudes.",
+        "The single-qubit Hadamard gate is the simplest case of QFT (\\(n = 1\\)).",
+        "Although QFT takes only \\(O(n^2)\\) gates, its advantage appears inside interference routines—not as a drop-in replacement for reading out full classical spectra."
+      ]
+    }
+  ]
+}

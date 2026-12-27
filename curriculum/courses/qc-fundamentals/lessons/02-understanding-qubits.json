@@ -1,0 +1,100 @@
+{
+  "id": "lesson-qc-understanding-qubits",
+  "course_id": "course-qc-fundamentals",
+  "section_id": "sec-qc-foundations",
+  "slug": "understanding-qubits",
+  "title": "Understanding Qubits",
+  "summary": "Learn the mathematical definition of a qubit, complex probability amplitudes, normalization, and physical realizations.",
+  "difficulty": "beginner",
+  "estimated_minutes": 15,
+  "sort_order": 1,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["qubits", "amplitudes", "normalization", "complex-numbers"],
+  "prerequisites": ["Classical and Quantum Computing"],
+  "learning_objectives": [
+    "Write a general pure single-qubit state in terms of its two complex amplitudes.",
+    "Verify whether a candidate state vector is properly normalized.",
+    "Normalize an unnormalized nonzero vector and compute its computational-basis probabilities."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Section 1.2: Quantum bits."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "definition",
+      "term": "Qubit (Quantum Bit)",
+      "text": "A qubit is the fundamental unit of quantum information: a two-level quantum system whose pure state is represented as a unit vector in a two-dimensional complex vector space \\(\\mathbb{C}^2\\).",
+      "latex": "|\\psi\\rangle = \\alpha |0\\rangle + \\beta |1\\rangle, \\qquad \\alpha, \\beta \\in \\mathbb{C}, \\qquad |\\alpha|^2 + |\\beta|^2 = 1"
+    },
+    {
+      "type": "paragraph",
+      "text": "The two basis states \\(|0\\rangle\\) and \\(|1\\rangle\\) form the computational basis. They correspond to the two distinguishable outcomes you can obtain when you measure the qubit in the standard (Z) basis. Physical implementations include energy levels of superconducting transmon circuits, hyperfine states of trapped ions, photon polarization, and electron spin states."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Amplitudes vs. Probabilities"
+    },
+    {
+      "type": "paragraph",
+      "text": "A critical distinction in quantum computing is separating a complex probability amplitude from a real measurement probability. For a complex number \\(z = a + bi\\), its squared modulus is \\(|z|^2 = a^2 + b^2 = z^* z\\), which is always real and non-negative."
+    },
+    {
+      "type": "list",
+      "style": "bullet",
+      "items": [
+        "Amplitudes \\(\\alpha, \\beta\\) can be positive, negative, or complex. They store phase information needed for interference.",
+        "Probabilities \\(P(0) = |\\alpha|^2\\) and \\(P(1) = |\\beta|^2\\) are real numbers in \\([0, 1]\\) that describe how frequently each outcome appears across repeated identically prepared measurements.",
+        "The normalization condition \\(|\\alpha|^2 + |\\beta|^2 = 1\\) ensures the probabilities of all mutually exclusive measurement outcomes sum to 100%."
+      ]
+    },
+    {
+      "type": "worked_example",
+      "title": "Normalizing a state vector with complex amplitudes",
+      "problem": "Suppose an unnormalized state vector is \\(|v\\rangle = (1 + i)|0\\rangle + 2|1\\rangle\\). Find the normalized qubit state \\(|\\psi\\rangle\\) and its measurement probabilities \\(P(0)\\) and \\(P(1)\\).",
+      "steps": [
+        {
+          "explanation": "Compute the squared modulus of each component.",
+          "latex": "|1 + i|^2 = 1^2 + 1^2 = 2, \\qquad |2|^2 = 4"
+        },
+        {
+          "explanation": "Sum the squared moduli to get the squared norm, then take the square root.",
+          "latex": "\\|v\\|^2 = 2 + 4 = 6 \\implies \\|v\\| = \\sqrt{6}"
+        },
+        {
+          "explanation": "Divide each amplitude by \\(\\sqrt{6}\\) to obtain a valid unit state vector.",
+          "latex": "|\\psi\\rangle = \\frac{1 + i}{\\sqrt{6}}|0\\rangle + \\frac{2}{\\sqrt{6}}|1\\rangle"
+        },
+        {
+          "explanation": "Compute probabilities as squared magnitudes and verify they sum to 1.",
+          "latex": "P(0) = \\frac{2}{6} = \\frac{1}{3}, \\qquad P(1) = \\frac{4}{6} = \\frac{2}{3}, \\qquad P(0) + P(1) = 1"
+        }
+      ],
+      "conclusion": "The normalized state yields outcome 0 one-third of the time and outcome 1 two-thirds of the time in the computational basis."
+    },
+    {
+      "type": "callout",
+      "tone": "warning",
+      "title": "Global Phase Is Physically Unobservable",
+      "text": "Multiplying the entire state by a unit-magnitude complex factor \\(e^{i\\gamma}\\) leaves every measurement probability unchanged because \\(|e^{i\\gamma}\\alpha|^2 = |\\alpha|^2\\). Thus \\(|\\psi\\rangle\\) and \\(e^{i\\gamma}|\\psi\\rangle\\) represent the exact same physical quantum state.",
+      "latex": "|e^{i\\gamma}\\alpha|^2 = |e^{i\\gamma}|^2 |\\alpha|^2 = 1 \\cdot |\\alpha|^2 = |\\alpha|^2"
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "A pure qubit state is a unit vector in \\(\\mathbb{C}^2\\): \\(\\alpha|0\\rangle + \\beta|1\\rangle\\) with \\(|\\alpha|^2 + |\\beta|^2 = 1\\).",
+        "Always square the modulus of complex amplitudes (\\(z^*z = a^2 + b^2\\)) to obtain measurement probabilities.",
+        "Global phase \\(e^{i\\gamma}\\) has no observable effect on measurement outcomes, whereas relative phase between basis states does."
+      ]
+    }
+  ]
+}

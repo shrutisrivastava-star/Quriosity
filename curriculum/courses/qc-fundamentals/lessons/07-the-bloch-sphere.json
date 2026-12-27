@@ -1,0 +1,104 @@
+{
+  "id": "lesson-qc-bloch-sphere",
+  "course_id": "course-qc-fundamentals",
+  "section_id": "sec-qc-gates-geometry",
+  "slug": "the-bloch-sphere",
+  "title": "The Bloch Sphere",
+  "summary": "Visualize pure single-qubit states as points on a unit sphere and interpret single-qubit gates as 3D rotations.",
+  "difficulty": "beginner",
+  "estimated_minutes": 16,
+  "sort_order": 1,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["bloch-sphere", "geometry", "rotations", "mixed-states-boundary"],
+  "prerequisites": ["Fundamental Quantum Gates"],
+  "learning_objectives": [
+    "Convert between polar state angles (θ, φ) and Cartesian Bloch coordinates (x, y, z).",
+    "Locate |0⟩, |1⟩, |+⟩, |−⟩, |+i⟩, and |−i⟩ on the Bloch sphere.",
+    "Explain why multi-qubit entangled states cannot be represented as single points on the Bloch sphere surface."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Section 1.2: Bloch sphere representation."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "A Unit Sphere for Pure Single-Qubit States"
+    },
+    {
+      "type": "paragraph",
+      "text": "A single-qubit state has two complex numbers (four real parameters). Normalization removes one degree of freedom, and ignoring the unobservable global phase removes another, leaving just two real angles: \\(\\theta \\in [0, \\pi]\\) and \\(\\phi \\in [0, 2\\pi)\\). Those two angles map every pure single-qubit state onto a unique point on the surface of a unit sphere."
+    },
+    {
+      "type": "math",
+      "latex": "\\vec{r} = (x, y, z) = (\\sin\\theta\\cos\\phi,\\; \\sin\\theta\\sin\\phi,\\; \\cos\\theta)",
+      "label": "Bloch Vector Coordinates",
+      "caption": "Notice the angle-doubling quirk: orthogonal quantum states like |0⟩ and |1⟩ sit 180° (π radians) apart on opposite poles of the sphere, even though their Hilbert-space inner product angle is 90°."
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "bloch-sphere-axes",
+      "caption": "The six canonical axial states on the Bloch sphere: ±Z holds |0⟩ and |1⟩, ±X holds |+⟩ and |−⟩, and ±Y holds |+i⟩ and |−i⟩.",
+      "alt_text": "Unit Bloch sphere showing the Z axis (+|0>, -|1>), X axis (+|+>, -|->), and Y axis (+|+i>, -|-i>)."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Gates as Rotations"
+    },
+    {
+      "type": "list",
+      "style": "bullet",
+      "items": [
+        "Pauli X rotates the Bloch vector by \\(\\pi\\) (180°) around the X-axis, swapping \\(|0\\rangle\\) and \\(|1\\rangle\\).",
+        "Pauli Y rotates by \\(\\pi\\) around the Y-axis; Pauli Z rotates by \\(\\pi\\) around the Z-axis (swapping \\(|+\\rangle\\) and \\(|-\\rangle\\)).",
+        "Hadamard H rotates by \\(\\pi\\) around the diagonal axis midway between +X and +Z, swapping the Z and X axes.",
+        "S rotates by \\(\\pi/2\\) around Z, and T rotates by \\(\\pi/4\\) around Z."
+      ]
+    },
+    {
+      "type": "callout",
+      "tone": "warning",
+      "title": "Where the Bloch Sphere Stops Applying",
+      "text": "Every pure single-qubit state lies on the surface (\\(\\|\\vec{r}\\| = 1\\)). Mixed single-qubit states lie inside the sphere (\\(\\|\\vec{r}\\| < 1\\)), with the maximally mixed state at the origin. Critically, an entangled multi-qubit state cannot be captured by one Bloch vector per qubit—inspecting one qubit alone discards the joint correlations."
+    },
+    {
+      "type": "worked_example",
+      "title": "Finding the Bloch vector for |−i⟩",
+      "problem": "Compute \\((x, y, z)\\) and Z-basis probabilities for \\(|-i\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle - i|1\\rangle)\\).",
+      "steps": [
+        {
+          "explanation": "Match against \\(\\cos(\\theta/2)|0\\rangle + e^{i\\phi}\\sin(\\theta/2)|1\\rangle\\).",
+          "latex": "\\theta = \\frac{\\pi}{2}, \\qquad e^{i\\phi} = -i \\implies \\phi = \\frac{3\\pi}{2}"
+        },
+        {
+          "explanation": "Evaluate the Cartesian coordinates.",
+          "latex": "x = \\sin(\\tfrac{\\pi}{2})\\cos(\\tfrac{3\\pi}{2}) = 0, \\quad y = \\sin(\\tfrac{\\pi}{2})\\sin(\\tfrac{3\\pi}{2}) = -1, \\quad z = \\cos(\\tfrac{\\pi}{2}) = 0"
+        },
+        {
+          "explanation": "Recover Z-basis probabilities from \\(z\\).",
+          "latex": "P(0) = \\frac{1 + z}{2} = \\frac{1}{2}, \\qquad P(1) = \\frac{1 - z}{2} = \\frac{1}{2}"
+        }
+      ],
+      "conclusion": "\\(|-i\\rangle\\) lies on the negative Y-axis at \\((0, -1, 0)\\) and yields 50/50 probabilities in the Z-basis."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Every pure single-qubit state maps uniquely to a surface point on the unit Bloch sphere via \\((\\theta, \\phi)\\).",
+        "Single-qubit unitary gates act as rigid rotations of the Bloch vector.",
+        "Measurement probabilities along Z depend solely on the vertical coordinate: \\(P(0) = (1+z)/2\\).",
+        "The surface Bloch sphere represents pure single-qubit states only—not arbitrary entangled multi-qubit states."
+      ]
+    }
+  ]
+}

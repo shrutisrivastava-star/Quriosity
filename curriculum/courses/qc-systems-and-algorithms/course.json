@@ -1,0 +1,59 @@
+{
+  "id": "course-qc-systems-and-algorithms",
+  "slug": "quantum-systems-and-algorithms",
+  "title": "Quantum Systems and Algorithms",
+  "subtitle": "Multi-qubit states, entanglement, circuits, Deutsch–Jozsa, teleportation, and Grover's search.",
+  "description": "Move beyond single qubits into composite quantum systems. Learn tensor products, recognize entangled Bell states without falling for faster-than-light myths, read multi-qubit circuits, and trace three cornerstone quantum algorithms.",
+  "difficulty": "intermediate",
+  "topics": [
+    "entanglement",
+    "tensor-products",
+    "quantum-circuits",
+    "deutsch-jozsa",
+    "teleportation",
+    "grovers-search"
+  ],
+  "prerequisites": [
+    "Quantum Computing Fundamentals (or equivalent knowledge of qubits, Dirac notation, and H/X/Z gates)",
+    "Basic matrix multiplication and complex numbers"
+  ],
+  "learning_outcomes": [
+    "Construct composite multi-qubit state spaces with tensor products and identify separable vs entangled states.",
+    "Calculate joint and marginal measurement probabilities for Bell states.",
+    "Read and trace multi-qubit quantum circuit diagrams including CNOT, CZ, and SWAP gates.",
+    "Explain how interference drives Deutsch–Jozsa and amplitude amplification drives Grover's search.",
+    "Trace the quantum teleportation protocol and why classical communication is strictly required."
+  ],
+  "estimated_minutes": 135,
+  "sort_order": 1,
+  "is_published": true,
+  "is_retired": false,
+  "sections": [
+    {
+      "id": "sec-qsa-multiqubit",
+      "slug": "multi-qubit-systems",
+      "title": "Multi-Qubit Systems & Circuits",
+      "description": "Combine qubits mathematically, distinguish product states from entanglement, and read circuit diagrams.",
+      "sort_order": 0,
+      "is_published": true,
+      "lessons": [
+        "lessons/01-entanglement.json",
+        "lessons/02-composite-systems-and-tensor-products.json",
+        "lessons/03-understanding-quantum-circuits.json"
+      ]
+    },
+    {
+      "id": "sec-qsa-algorithms",
+      "slug": "foundational-algorithms",
+      "title": "Foundational Quantum Algorithms",
+      "description": "Apply interference, entanglement, and classical communication inside landmark quantum protocols.",
+      "sort_order": 1,
+      "is_published": true,
+      "lessons": [
+        "lessons/04-deutsch-jozsa-algorithm.json",
+        "lessons/05-quantum-teleportation.json",
+        "lessons/06-grovers-search.json"
+      ]
+    }
+  ]
+}

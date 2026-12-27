@@ -1,0 +1,45 @@
+{
+  "id": "course-qc-advanced",
+  "slug": "advanced-quantum-computing",
+  "title": "Advanced Quantum Computing",
+  "subtitle": "Quantum Fourier transform, conceptual applications including Shor's work, and variational algorithms.",
+  "description": "Explore the conceptual bridge from foundational quantum algorithms to modern quantum information science. Examine the Quantum Fourier Transform, place Shor's factoring breakthrough in accurate historical and conceptual context, and understand hybrid variational quantum algorithms used on near-term devices.",
+  "difficulty": "advanced",
+  "topics": [
+    "qft",
+    "shors-algorithm",
+    "cryptography-history",
+    "variational-algorithms",
+    "vqe",
+    "qaoa"
+  ],
+  "prerequisites": [
+    "Quantum Systems and Algorithms (tensor products, circuits, phase kickback, and interference)",
+    "Basic familiarity with complex exponentials and optimization concepts"
+  ],
+  "learning_outcomes": [
+    "Describe the Quantum Fourier Transform as a unitary change of basis that encodes periodicity into phase.",
+    "Summarize the historical significance, conceptual structure, and hardware caveats of Shor's algorithm.",
+    "Explain the hybrid quantum-classical feedback loop used in variational quantum algorithms (VQE and QAOA).",
+    "Evaluate claims about near-term quantum advantage critically."
+  ],
+  "estimated_minutes": 75,
+  "sort_order": 2,
+  "is_published": true,
+  "is_retired": false,
+  "sections": [
+    {
+      "id": "sec-qca-transforms-applications",
+      "slug": "transforms-applications-and-hybrids",
+      "title": "Transforms, Applications & Hybrid Methods",
+      "description": "Conceptual foundations for periodic structure extraction, historical breakthroughs, and near-term hybrid optimization.",
+      "sort_order": 0,
+      "is_published": true,
+      "lessons": [
+        "lessons/01-quantum-fourier-transform.json",
+        "lessons/02-applications-and-shors-work.json",
+        "lessons/03-variational-quantum-algorithms.json"
+      ]
+    }
+  ]
+}

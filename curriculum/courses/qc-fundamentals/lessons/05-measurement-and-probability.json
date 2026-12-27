@@ -1,0 +1,89 @@
+{
+  "id": "lesson-qc-measurement",
+  "course_id": "course-qc-fundamentals",
+  "section_id": "sec-qc-behavior",
+  "slug": "measurement-and-probability",
+  "title": "Measurement and Probability",
+  "summary": "Understand Born's rule, state projection, the difference between deterministic unitary evolution and measurement, and finite-shot sampling variation.",
+  "difficulty": "beginner",
+  "estimated_minutes": 16,
+  "sort_order": 1,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["measurement", "borns-rule", "projection", "shots", "sampling-variation"],
+  "prerequisites": ["Superposition"],
+  "learning_objectives": [
+    "Apply Born's rule to compute outcome probabilities for any orthonormal measurement basis.",
+    "Contrast reversible unitary evolution with irreversible projective measurement.",
+    "Explain why finite-shot counts fluctuate around theoretical probabilities."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Section 2.2.3: Quantum measurements."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Born's Rule and Projective Measurement"
+    },
+    {
+      "type": "paragraph",
+      "text": "Quantum circuits contain two fundamentally different kinds of operations. Quantum gates evolve a state smoothly, linearly, and reversibly (unitary evolution). Measurement, by contrast, extracts a classical outcome probabilistically and projects the state onto the corresponding basis vector."
+    },
+    {
+      "type": "definition",
+      "term": "Born's Rule",
+      "text": "When a normalized state \\(|\\psi\\rangle\\) is measured in an orthonormal basis \\(\\{|b_k\\rangle\\}\\), the probability of observing outcome \\(k\\) equals the squared modulus of the inner product between \\(|b_k\\rangle\\) and \\(|\\psi\\rangle\\).",
+      "latex": "P(k) = |\\langle b_k | \\psi \\rangle|^2"
+    },
+    {
+      "type": "paragraph",
+      "text": "Immediately after observing outcome \\(k\\) in a standard projective measurement, the qubit is left in state \\(|b_k\\rangle\\). Repeating the same measurement right away returns outcome \\(k\\) with certainty. To estimate the original probabilities \\(|\\alpha|^2\\) and \\(|\\beta|^2\\), you must prepare a fresh copy of \\(|\\psi\\rangle\\) and repeat the experiment many times (shots)."
+    },
+    {
+      "type": "callout",
+      "tone": "info",
+      "title": "Theoretical Probabilities vs. Finite-Shot Counts",
+      "text": "Suppose a state has exact theoretical probabilities \\(P(0) = 0.5\\) and \\(P(1) = 0.5\\). Running \\(N = 100\\) independent shots will rarely yield exactly 50 zeros and 50 ones; observing 44 and 56 is completely normal sampling variation. The standard error of an estimated proportion scales as \\(\\sqrt{p(1-p)/N}\\), shrinking as more shots are collected."
+    },
+    {
+      "type": "worked_example",
+      "title": "Measuring |0⟩ in the diagonal X-basis",
+      "problem": "Calculate the probability of obtaining \\(|+\\rangle\\) and \\(|-\\rangle\\) when measuring the state \\(|0\\rangle\\) in the X-basis \\(\\{|+\\rangle, |-\\rangle\\}\\).",
+      "steps": [
+        {
+          "explanation": "Apply Born's rule with \\(|b_0\\rangle = |+\\rangle\\).",
+          "latex": "P(+) = |\\langle +|0\\rangle|^2 = \\left|\\frac{1}{\\sqrt{2}}(1) + \\frac{1}{\\sqrt{2}}(0)\\right|^2 = \\frac{1}{2}"
+        },
+        {
+          "explanation": "Apply Born's rule with \\(|b_1\\rangle = |-\\rangle\\).",
+          "latex": "P(-) = |\\langle -|0\\rangle|^2 = \\left|\\frac{1}{\\sqrt{2}}(1) - \\frac{1}{\\sqrt{2}}(0)\\right|^2 = \\frac{1}{2}"
+        }
+      ],
+      "conclusion": "Even though \\(|0\\rangle\\) produces 0 with certainty in the Z-basis, measuring it in the X-basis gives 50/50 randomness between \\(|+\\rangle\\) and \\(|-\\rangle\\)."
+    },
+    {
+      "type": "interactive_demo",
+      "demo_id": "superposition-measurement",
+      "title": "Sample Finite Shots vs. Exact Probabilities",
+      "description": "Use the illustrative single-qubit explorer to compare exact theoretical Born-rule probabilities against the effect of rotating θ and φ."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Unitary gate evolution is deterministic and reversible; measurement is probabilistic and projects the state onto a basis outcome.",
+        "Born's rule computes the exact probability of outcome \\(k\\) as \\(|\\langle b_k|\\psi\\rangle|^2\\).",
+        "Because measurement destroys the prior superposition, estimating amplitudes requires many identically prepared shots.",
+        "Finite-shot frequencies naturally fluctuate around theoretical probabilities."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "id": "lesson-qsa-teleportation",
+  "course_id": "course-qc-systems-and-algorithms",
+  "section_id": "sec-qsa-algorithms",
+  "slug": "quantum-teleportation",
+  "title": "Quantum Teleportation",
+  "summary": "Trace how an unknown qubit state is transferred using one shared Bell pair and two classical bits—without cloning or faster-than-light signaling.",
+  "difficulty": "intermediate",
+  "estimated_minutes": 24,
+  "sort_order": 1,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["teleportation", "bell-measurement", "no-cloning", "classical-channel"],
+  "prerequisites": ["Deutsch–Jozsa Algorithm", "Entanglement"],
+  "learning_objectives": [
+    "Trace the three-qubit state transformation across Alice's Bell-basis measurement.",
+    "Match each of Alice's four 2-bit outcomes to Bob's required Pauli correction (I, X, Z, or ZX).",
+    "Explain why teleportation obeys both the no-cloning theorem and causality."
+  ],
+  "sources": [
+    {
+      "title": "Teleporting an unknown quantum state via dual classical and Einstein–Podolsky–Rosen channels",
+      "author": "C. H. Bennett et al.",
+      "source": "Physical Review Letters 70, 1895 (1993)"
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Transferring Quantum Information Without Moving the Qubit"
+    },
+    {
+      "type": "paragraph",
+      "text": "Suppose Alice holds a qubit in an unknown pure state \\(|\\psi\\rangle = \\alpha|0\\rangle + \\beta|1\\rangle\\). Because of the no-cloning theorem, she cannot copy \\(|\\psi\\rangle\\), and measuring it directly would destroy the amplitudes. By consuming a pre-shared Bell pair \\(|\\Phi^+\\rangle_{AB}\\) and sending 2 ordinary classical bits, Alice can transfer \\(|\\psi\\rangle\\) onto Bob's qubit."
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "teleportation-protocol",
+      "caption": "Quantum teleportation protocol: Alice entangles her message qubit with her half of the Bell pair via CNOT and H, measures both qubits to get classical bits (m₁, m₂), and sends them to Bob to apply X^{m₂} and Z^{m₁}.",
+      "alt_text": "Three-qubit circuit showing Alice's unknown state |psi> and shared Bell pair |Phi+>, followed by CNOT, H, two measurements sending classical bits to control Bob's conditional X and Z gates."
+    },
+    {
+      "type": "math",
+      "latex": "\\begin{aligned} |\\Psi_2\\rangle = \\tfrac{1}{2}\\Big(& |00\\rangle(\\alpha|0\\rangle + \\beta|1\\rangle) + |01\\rangle(\\alpha|1\\rangle + \\beta|0\\rangle) \\\\ &+ |10\\rangle(\\alpha|0\\rangle - \\beta|1\\rangle) + |11\\rangle(\\alpha|1\\rangle - \\beta|0\\rangle) \\Big) \\end{aligned}",
+      "label": "State Before Alice's Measurement",
+      "caption": "Each of Alice's four classical outcomes occurs with exact probability 1/4, independent of α and β."
+    },
+    {
+      "type": "worked_example",
+      "title": "Bob's correction table",
+      "problem": "Determine which single-qubit Pauli correction recovers \\(|\\psi\\rangle = \\alpha|0\\rangle + \\beta|1\\rangle\\) for each outcome \\(m_1 m_2\\).",
+      "steps": [
+        {
+          "explanation": "Outcome 00 leaves Bob with \\(\\alpha|0\\rangle + \\beta|1\\rangle\\): apply Identity \\(I\\)."
+        },
+        {
+          "explanation": "Outcome 01 leaves Bob with \\(\\alpha|1\\rangle + \\beta|0\\rangle\\): apply \\(X\\)."
+        },
+        {
+          "explanation": "Outcome 10 leaves Bob with \\(\\alpha|0\\rangle - \\beta|1\\rangle\\): apply \\(Z\\)."
+        },
+        {
+          "explanation": "Outcome 11 leaves Bob with \\(\\alpha|1\\rangle - \\beta|0\\rangle\\): apply \\(X\\) first, then \\(Z\\) (i.e., \\(ZX\\))."
+        }
+      ],
+      "conclusion": "In every case Bob recovers the exact original state \\(|\\psi\\rangle\\) once he receives Alice's two classical bits."
+    },
+    {
+      "type": "callout",
+      "tone": "warning",
+      "title": "Why Causality and No-Cloning Hold",
+      "text": "Alice's original qubit is destroyed by her measurement, so no duplicate ever exists (no-cloning holds). Until Bob receives Alice's two classical bits through an ordinary communication channel limited by the speed of light, his qubit looks completely random (maximally mixed)—he cannot extract \\(|\\psi\\rangle\\) faster than light."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Teleportation transfers an unknown qubit state using 1 Bell pair + 2 classical bits.",
+        "Alice's measurement destroys her copy, preserving the no-cloning theorem.",
+        "The mandatory 2-bit classical message ensures teleportation never violates the speed-of-light limit."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "id": "lesson-qsa-entanglement",
+  "course_id": "course-qc-systems-and-algorithms",
+  "section_id": "sec-qsa-multiqubit",
+  "slug": "entanglement",
+  "title": "Entanglement",
+  "summary": "Explore non-separable Bell states, calculate joint and marginal measurement probabilities, and learn why entanglement cannot transmit faster-than-light messages.",
+  "difficulty": "intermediate",
+  "estimated_minutes": 20,
+  "sort_order": 0,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["entanglement", "bell-states", "correlations", "marginal-probabilities"],
+  "prerequisites": ["Quantum Computing Fundamentals"],
+  "learning_objectives": [
+    "Distinguish separable product states from non-separable entangled states.",
+    "Compute joint probabilities P(a, b) and marginal probabilities P(a) for Bell states.",
+    "Explain clearly why entanglement creates correlations without enabling faster-than-light communication."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Section 1.3.6: Bell states and entanglement."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "definition",
+      "term": "Quantum Entanglement",
+      "text": "A pure two-qubit state \\(|\\psi\\rangle_{AB}\\) is entangled if it cannot be factored into a single product of independent single-qubit states \\(|\\psi_A\\rangle \\otimes |\\psi_B\\rangle\\). The information lives in the joint correlations rather than in either qubit separately.",
+      "latex": "|\\Phi^+\\rangle = \\frac{1}{\\sqrt{2}}(|00\\rangle + |11\\rangle)"
+    },
+    {
+      "type": "diagram",
+      "diagram_id": "bell-state-circuit",
+      "caption": "The standard two-qubit circuit preparing the Bell state |Φ⁺⟩: a Hadamard gate puts qubit 0 into superposition, followed by a CNOT gate with qubit 0 as control and qubit 1 as target.",
+      "alt_text": "Two-qubit quantum circuit with q0 starting at |0>, H gate on q0, CNOT control dot on q0 connected to target X on q1, producing (|00> + |11>)/sqrt(2)."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "The Four Bell States"
+    },
+    {
+      "type": "math",
+      "latex": "\\begin{aligned} |\\Phi^+\\rangle &= \\tfrac{1}{\\sqrt{2}}(|00\\rangle + |11\\rangle), & |\\Phi^-\\rangle &= \\tfrac{1}{\\sqrt{2}}(|00\\rangle - |11\\rangle) \\\\ |\\Psi^+\\rangle &= \\tfrac{1}{\\sqrt{2}}(|01\\rangle + |10\\rangle), & |\\Psi^-\\rangle &= \\tfrac{1}{\\sqrt{2}}(|01\\rangle - |10\\rangle) \\end{aligned}",
+      "label": "Orthonormal Bell Basis",
+      "caption": "Together these four maximally entangled states form a complete orthonormal basis for the two-qubit state space."
+    },
+    {
+      "type": "interactive_demo",
+      "demo_id": "entanglement-correlation",
+      "title": "Entanglement & Bell-State Correlation Explorer",
+      "description": "Illustrative demonstration: switch between the four Bell states and a separable product state to inspect exact joint outcome probabilities P(a, b) alongside each qubit's marginal probabilities P(a) and P(b). Compare Z-basis and X-basis measurement correlations."
+    },
+    {
+      "type": "worked_example",
+      "title": "Proving |Φ⁺⟩ cannot be factored into a product state",
+      "problem": "Show algebraically that there exist no single-qubit amplitudes \\((a_0, a_1)\\) and \\((b_0, b_1)\\) such that \\((a_0|0\\rangle + a_1|1\\rangle)(b_0|0\\rangle + b_1|1\\rangle) = \\frac{1}{\\sqrt{2}}(|00\\rangle + |11\\rangle)\\).",
+      "steps": [
+        {
+          "explanation": "Expand the product state and equate coefficients of all four basis states.",
+          "latex": "a_0 b_0 = \\tfrac{1}{\\sqrt{2}}, \\quad a_0 b_1 = 0, \\quad a_1 b_0 = 0, \\quad a_1 b_1 = \\tfrac{1}{\\sqrt{2}}"
+        },
+        {
+          "explanation": "Multiply the two diagonal equations and compare against the product of the two off-diagonal equations.",
+          "latex": "(a_0 b_0)(a_1 b_1) = \\tfrac{1}{2} \\qquad \\text{but} \\qquad (a_0 b_1)(a_1 b_0) = 0"
+        }
+      ],
+      "conclusion": "Since multiplication of complex numbers is commutative, \\((a_0 b_0)(a_1 b_1)\\) must equal \\((a_0 b_1)(a_1 b_0)\\). The contradiction \\(\\frac{1}{2} = 0\\) proves \\(|\\Phi^+\\rangle\\) is genuinely entangled."
+    },
+    {
+      "type": "callout",
+      "tone": "misconception",
+      "title": "No Faster-Than-Light Communication",
+      "text": "Suppose Alice and Bob share \\(|\\Phi^+\\rangle\\) and travel light-years apart. When Alice measures her qubit, she observes 0 with marginal probability \\(P(0) = 0.5\\) and 1 with \\(P(1) = 0.5\\). When Bob measures his qubit, his local outcome distribution is also exactly 50/50—regardless of whether or how Alice measured her qubit! The correlation appears only after Alice and Bob compare their classical bitstrings via ordinary (sub-luminal) communication."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Entangled states cannot be factored into independent single-qubit states.",
+        "Joint probabilities reveal perfect correlations (e.g., 00 and 11 for \\(|\\Phi^+\\rangle\\)), while marginal probabilities remain 50/50 locally.",
+        "Entanglement strictly obeys the no-communication theorem—it cannot transmit signals faster than light."
+      ]
+    }
+  ]
+}

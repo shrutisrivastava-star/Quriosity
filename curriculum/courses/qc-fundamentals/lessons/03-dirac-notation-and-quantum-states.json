@@ -1,0 +1,114 @@
+{
+  "id": "lesson-qc-dirac-notation",
+  "course_id": "course-qc-fundamentals",
+  "section_id": "sec-qc-foundations",
+  "slug": "dirac-notation-and-quantum-states",
+  "title": "Dirac Notation and Quantum States",
+  "summary": "Master kets, bras, inner products, outer products, orthogonality, and column-vector representations.",
+  "difficulty": "beginner",
+  "estimated_minutes": 18,
+  "sort_order": 2,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["dirac-notation", "bra-ket", "inner-product", "outer-product", "linear-algebra"],
+  "prerequisites": ["Understanding Qubits", "Basic matrix and vector multiplication"],
+  "learning_objectives": [
+    "Translate fluently between Dirac ket notation and column vectors.",
+    "Compute conjugate transposes (bras) and inner products (bra-kets).",
+    "Test whether two quantum states are orthogonal and construct projection operators with outer products."
+  ],
+  "sources": [
+    {
+      "title": "Quantum Computation and Quantum Information",
+      "author": "Michael A. Nielsen & Isaac L. Chuang",
+      "source": "Cambridge University Press",
+      "note": "Section 2.1: Linear algebra and Dirac notation."
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Kets as Column Vectors"
+    },
+    {
+      "type": "paragraph",
+      "text": "Physicist Paul Dirac introduced bra-ket notation so quantum equations stay compact and basis-independent. A ket \\(|\\psi\\rangle\\) represents a column vector, and the two computational basis states map cleanly to standard unit vectors in \\(\\mathbb{C}^2\\)."
+    },
+    {
+      "type": "math",
+      "latex": "|0\\rangle = \\begin{bmatrix} 1 \\\\ 0 \\end{bmatrix}, \\qquad |1\\rangle = \\begin{bmatrix} 0 \\\\ 1 \\end{bmatrix}, \\qquad |\\psi\\rangle = \\alpha|0\\rangle + \\beta|1\\rangle = \\begin{bmatrix} \\alpha \\\\ \\beta \\end{bmatrix}",
+      "label": "Computational Basis Vectors",
+      "caption": "Every single-qubit pure state can be written identically as a linear combination of kets or as a 2-element complex column vector."
+    },
+    {
+      "type": "definition",
+      "term": "Bra (Conjugate Transpose)",
+      "text": "The bra \\(\\langle\\psi|\\) is the Hermitian conjugate (conjugate transpose, denoted \\(\\dagger\\)) of the ket \\(|\\psi\\rangle\\): convert the column vector into a row vector and take the complex conjugate of every entry.",
+      "latex": "\\langle\\psi| = (|\\psi\\rangle)^\\dagger = \\begin{bmatrix} \\alpha^* & \\beta^* \\end{bmatrix}"
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Inner Products and Orthogonality"
+    },
+    {
+      "type": "paragraph",
+      "text": "Placing a bra next to a ket forms a scalar called the inner product \\(\\langle\\phi|\\psi\\rangle\\). It measures the overlap between two quantum states. Two states are orthogonal when their inner product is zero, meaning a measurement in a basis containing both states can distinguish them reliably."
+    },
+    {
+      "type": "math",
+      "latex": "\\langle\\phi|\\psi\\rangle = \\begin{bmatrix} \\gamma^* & \\delta^* \\end{bmatrix} \\begin{bmatrix} \\alpha \\\\ \\beta \\end{bmatrix} = \\gamma^* \\alpha + \\delta^* \\beta",
+      "label": "Inner Product Formula",
+      "caption": "For a normalized state, \\(\\langle\\psi|\\psi\\rangle = |\\alpha|^2 + |\\beta|^2 = 1\\). For computational basis states, \\(\\langle 0|1\\rangle = \\langle 1|0\\rangle = 0\\)."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Outer Products and Operators"
+    },
+    {
+      "type": "paragraph",
+      "text": "Reversing the order to \\(|\\psi\\rangle\\langle\\phi|\\) multiplies a column vector by a row vector, producing a matrix (linear operator). Projectors onto the computational basis states are written concisely as \\(P_0 = |0\\rangle\\langle 0|\\) and \\(P_1 = |1\\rangle\\langle 1|\\)."
+    },
+    {
+      "type": "math",
+      "latex": "|0\\rangle\\langle 0| = \\begin{bmatrix} 1 & 0 \\\\ 0 & 0 \\end{bmatrix}, \\qquad |1\\rangle\\langle 1| = \\begin{bmatrix} 0 & 0 \\\\ 0 & 1 \\end{bmatrix}, \\qquad |0\\rangle\\langle 0| + |1\\rangle\\langle 1| = I",
+      "label": "Completeness Relation",
+      "caption": "The basis projectors sum to the identity matrix, guaranteeing that measurement probabilities across a complete orthonormal basis always sum to 1."
+    },
+    {
+      "type": "worked_example",
+      "title": "Checking orthogonality of the |+⟩ and |−⟩ states",
+      "problem": "Given \\(|+\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle + |1\\rangle)\\) and \\(|-\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle - |1\\rangle)\\), compute \\(\\langle +|-\\rangle\\).",
+      "steps": [
+        {
+          "explanation": "Take the conjugate transpose of \\(|+\\rangle\\). Since its entries are real, conjugation leaves them unchanged.",
+          "latex": "\\langle +| = \\frac{1}{\\sqrt{2}}(\\langle 0| + \\langle 1|)"
+        },
+        {
+          "explanation": "Multiply and apply \\(\\langle 0|0\\rangle = \\langle 1|1\\rangle = 1\\) and \\(\\langle 0|1\\rangle = \\langle 1|0\\rangle = 0\\).",
+          "latex": "\\langle +|-\\rangle = \\frac{1}{2}(\\langle 0|0\\rangle - \\langle 0|1\\rangle + \\langle 1|0\\rangle - \\langle 1|1\\rangle) = \\frac{1}{2}(1 - 0 + 0 - 1) = 0"
+        }
+      ],
+      "conclusion": "Because \\(\\langle +|-\\rangle = 0\\) and both have unit norm, \\(\\{|+\\rangle, |-\\rangle\\}\\) forms a valid orthonormal basis (the X or Hadamard basis)."
+    },
+    {
+      "type": "callout",
+      "tone": "tip",
+      "title": "Remember the complex conjugate!",
+      "text": "When computing \\(\\langle\\phi|\\psi\\rangle\\) for states containing \\(i\\) (such as \\(|+i\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle + i|1\\rangle)\\)), forgetting to replace \\(i\\) with \\(-i\\) in the bra is the most frequent calculation error. Always check that \\(\\langle\\psi|\\psi\\rangle\\) evaluates to a real positive number."
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Kets \\(|\\psi\\rangle\\) are column vectors; bras \\(\\langle\\psi|\\) are their conjugate-transpose row vectors.",
+        "Inner products \\(\\langle\\phi|\\psi\\rangle\\) yield scalars measuring state overlap; orthogonal states satisfy \\(\\langle\\phi|\\psi\\rangle = 0\\).",
+        "Outer products \\(|\\psi\\rangle\\langle\\phi|\\) yield linear operators (matrices), including measurement projectors."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "id": "lesson-qca-applications-shor",
+  "course_id": "course-qc-advanced",
+  "section_id": "sec-qca-transforms-applications",
+  "slug": "applications-and-shors-work",
+  "title": "Applications and Shor's Work",
+  "summary": "Place Shor's 1994 factoring breakthrough in accurate historical and conceptual context alongside simulation, optimization, and post-quantum cryptography.",
+  "difficulty": "advanced",
+  "estimated_minutes": 25,
+  "sort_order": 1,
+  "is_required": true,
+  "is_published": true,
+  "is_retired": false,
+  "is_public": true,
+  "topics": ["shors-algorithm", "cryptography-history", "post-quantum", "applications"],
+  "prerequisites": ["Quantum Fourier Transform"],
+  "learning_objectives": [
+    "Summarize the historical impact of Peter Shor's 1994 factoring and discrete-logarithm algorithms.",
+    "Outline conceptually how period finding connects modular arithmetic to the Quantum Fourier Transform.",
+    "Explain the difference between near-term noisy devices and fault-tolerant quantum computers required for Shor's work."
+  ],
+  "sources": [
+    {
+      "title": "Algorithms for quantum computation: discrete logarithms and factoring",
+      "author": "Peter W. Shor",
+      "source": "Proceedings of the 35th Annual Symposium on Foundations of Computer Science (1994)"
+    },
+    {
+      "title": "NIST Post-Quantum Cryptography Standardization",
+      "author": "National Institute of Standards and Technology",
+      "source": "NIST Information Technology Laboratory",
+      "url": "https://csrc.nist.gov/projects/post-quantum-cryptography"
+    }
+  ],
+  "content_blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Historical Significance of Shor's 1994 Breakthrough"
+    },
+    {
+      "type": "paragraph",
+      "text": "In 1994, mathematician Peter Shor showed that a sufficiently large, fault-tolerant quantum computer could factor large integers and compute discrete logarithms in polynomial time—exponentially faster than the best known classical algorithms. Because widely used public-key cryptosystems such as RSA and elliptic-curve cryptography rely on the classical hardness of these problems, Shor's result transformed quantum computing from a theoretical curiosity into a major focus of computer science, physics, and cybersecurity."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Conceptual Structure (High-Level Overview)"
+    },
+    {
+      "type": "paragraph",
+      "text": "Shor's algorithm combines classical number theory with a single quantum subroutine called order (period) finding. This lesson keeps the treatment strictly historical and conceptual."
+    },
+    {
+      "type": "list",
+      "style": "ordered",
+      "items": [
+        "Classical reduction: factoring a composite number \\(N\\) is reduced to finding the period \\(r\\) of a modular function \\(f(x) = a^x \\bmod N\\) for a randomly chosen coprime integer \\(a\\).",
+        "Quantum period finding: a quantum register prepares a superposition over inputs \\(x\\), evaluates the modular function reversibly, and uses the inverse Quantum Fourier Transform to turn the hidden period \\(r\\) into constructive interference peaks.",
+        "Classical post-processing: continued fractions extract a candidate period \\(r\\) from the measured peak, and classical greatest-common-divisor checks test whether \\(r\\) yields nontrivial factors of \\(N\\)."
+      ]
+    },
+    {
+      "type": "callout",
+      "tone": "info",
+      "title": "Fault Tolerance and Post-Quantum Cryptography",
+      "text": "Running Shor's algorithm against modern cryptographic key sizes requires millions of physical qubits with active quantum error correction—far beyond today's noisy laboratory processors. Meanwhile, organizations are already deploying classical post-quantum cryptographic algorithms (such as lattice-based standards from NIST) designed to remain secure against both classical and quantum adversaries."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Broader Domains of Quantum Research"
+    },
+    {
+      "type": "list",
+      "style": "bullet",
+      "items": [
+        "Quantum simulation: modeling molecular electronic structures, catalysts, and condensed-matter materials directly on quantum hardware.",
+        "Scientific computing and linear algebra: exploring structured subroutines for differential equations and spectral estimation under strict input/output assumptions.",
+        "Quantum sensing and networking: precision magnetometry, atomic clocks, and entanglement-assisted communication protocols."
+      ]
+    },
+    {
+      "type": "summary",
+      "title": "Key Takeaways",
+      "points": [
+        "Shor's 1994 work proved an exponential speedup for period finding, directly impacting classical public-key assumptions once fault-tolerant hardware exists.",
+        "The algorithm relies on a classical reduction + quantum QFT period-finding subroutine + classical post-processing.",
+        "Modern post-quantum cryptography protects data using classical algorithms resilient to quantum attacks."
+      ]
+    }
+  ]
+}
