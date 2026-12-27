@@ -178,7 +178,7 @@ export function AuthPage({ mode }: AuthPageProps) {
               title={isRegister ? 'Create your Quriosity account' : 'Sign in to Quriosity'}
               lead={
                 isRegister
-                  ? 'Open your learner workspace to store circuits, Python experiments, and future course completion records.'
+                  ? 'Open your learner workspace to store circuits, Python experiments, and course completion records.'
                   : 'Access My Workspace and resume your personal quantum workspace.'
               }
             />

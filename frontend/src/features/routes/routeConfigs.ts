@@ -1,22 +1,9 @@
 import type { FeatureEntryProps } from './FeatureEntryPage';
 
 export const PUBLIC_FEATURE_ENTRIES: Record<
-  'learn' | 'studio' | 'code-lab' | 'visualize' | 'mentor',
+  'studio' | 'code-lab' | 'visualize' | 'mentor',
   FeatureEntryProps
 > = {
-  learn: {
-    eyebrow: 'Learning Academy',
-    title: 'Quantum Learning Academy',
-    description:
-      'Structured quantum computing curriculum spanning beginner qubits, intermediate algorithms, and advanced topics with mathematical notation.',
-    accessNote:
-      'Learning Academy is coming soon. Structured courses and guided lessons are under development, and you can explore the interactive single-qubit Bloch demonstration on the home page today without an account.',
-    plannedCapabilities: [
-      'Public course catalogue organized into beginner, intermediate, and advanced paths.',
-      'Readable lesson viewer with Dirac notation and interactive concept demonstrations.',
-      'Progress tracking for completed lessons and courses once learner accounts open.',
-    ],
-  },
   studio: {
     eyebrow: 'Circuit Studio',
     title: 'Quantum Circuit Studio',

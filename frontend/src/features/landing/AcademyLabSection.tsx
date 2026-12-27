@@ -51,7 +51,7 @@ export function AcademyLabSection() {
                       Availability
                     </dt>
                     <dd className="mt-1 font-mono text-xs text-[var(--q-sea-green)]">
-                      Curriculum entry open
+                      Open now · 3 courses
                     </dd>
                   </div>
                 </dl>
