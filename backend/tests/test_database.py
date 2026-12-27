@@ -360,6 +360,16 @@ def test_readiness_distinguishes_optional_degraded_vs_required_503_and_live_stay
 # ---------------------------------------------------------------------------
 
 
+def _get_expected_alembic_head() -> str:
+    """Derive the single current Alembic revision head from repository migration metadata."""
+    cfg = Config(str(ALEMBIC_INI_PATH))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    script = ScriptDirectory.from_config(cfg)
+    heads = script.get_heads()
+    assert len(heads) == 1, f"Expected exactly one Alembic head, found: {heads}"
+    return heads[0]
+
+
 def test_alembic_configuration_has_no_secrets_and_single_head(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -367,19 +377,17 @@ def test_alembic_configuration_has_no_secrets_and_single_head(
     parser.read(ALEMBIC_INI_PATH, encoding="utf-8")
     assert parser.get("alembic", "sqlalchemy.url", fallback="") == ""
 
-    cfg = Config(str(ALEMBIC_INI_PATH))
-    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
-    script = ScriptDirectory.from_config(cfg)
-    heads = script.get_heads()
-    assert heads == ["20261226_0002"]
+    expected_head = _get_expected_alembic_head()
 
     offline_cfg = Config(str(ALEMBIC_INI_PATH))
     offline_cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     command.upgrade(offline_cfg, "head", sql=True)
     rendered_sql = capsys.readouterr().out
     assert "CREATE TABLE alembic_version" in rendered_sql
+    # Intentional historical migration assertions
     assert "20261225_0001" in rendered_sql
     assert "20261226_0002" in rendered_sql
+    assert expected_head in rendered_sql
     assert "CREATE TABLE users" in rendered_sql
     assert "CREATE TABLE auth_sessions" in rendered_sql
     assert "CREATE TABLE refresh_tokens" in rendered_sql
@@ -413,51 +421,85 @@ def test_alembic_online_requires_direct_url_and_never_falls_back_to_pooled() -> 
 # ---------------------------------------------------------------------------
 
 
-def _validate_disposable_migration_target(raw_url: str, settings: Settings) -> str:
+_PERSISTENT_DB_ENV_KEYS = (
+    "DATABASE_URL",
+    "DATABASE_URL_DIRECT",
+    "TEST_DATABASE_URL",
+    "TEST_DATABASE_URL_DIRECT",
+)
+
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _canonical_db_target(raw_url: str) -> tuple[str, int, str]:
+    """Normalize equivalent PostgreSQL connection targets (host aliases, default port, scheme)."""
+    from sqlalchemy.engine import make_url
+
+    parsed = make_url(raw_url)
+    host = (parsed.host or "").lower().rstrip(".")
+    canonical_host = "__loopback__" if host in _LOOPBACK_HOSTS else host
+    port = parsed.port or 5432
+    database = (parsed.database or "").strip().lstrip("/")
+    return (canonical_host, port, database)
+
+
+def _validate_disposable_migration_target(
+    raw_url: str,
+    settings: Settings,
+    *,
+    env: dict[str, str] | None = None,
+) -> str:
     """Fail closed unless `raw_url` is independently proven to be a disposable non-Neon target."""
     from sqlalchemy.engine import make_url
 
-    from app.core.config import normalize_database_url
+    from app.core.config import extract_neon_identity, normalize_database_url
 
     normalized = normalize_database_url(raw_url, field_label="DISPOSABLE_MIGRATION_DATABASE_URL")
     parsed = make_url(normalized)
-    host = (parsed.host or "").lower()
+    host = (parsed.host or "").lower().rstrip(".")
 
-    if host.endswith(".neon.tech"):
+    is_neon, _, _, _ = extract_neon_identity(normalized)
+    if is_neon or host.endswith(".neon.tech"):
         pytest.fail(
             "Refusing destructive migration test against Neon endpoint; "
             "use an isolated local or CI ephemeral PostgreSQL container."
         )
 
-    allowed_ephemeral_hosts = {"localhost", "127.0.0.1", "::1", "postgres", "db"}
+    allowed_ephemeral_hosts = _LOOPBACK_HOSTS | {"postgres", "db"}
     if host not in allowed_ephemeral_hosts:
         pytest.fail(
             f"Refusing destructive migration test against unverified host {host!r}; "
             "only isolated local/CI PostgreSQL hosts are permitted."
         )
 
-    persistent_candidates = [
-        settings.get_database_url(),
-        settings.get_direct_database_url(),
-        settings.get_test_database_url(),
-        settings.get_test_direct_database_url(),
+    target_identity = _canonical_db_target(normalized)
+    source_env = env if env is not None else os.environ
+
+    persistent_candidates: list[tuple[str, str | None]] = [
+        ("settings.DATABASE_URL", settings.get_database_url()),
+        ("settings.DATABASE_URL_DIRECT", settings.get_direct_database_url()),
+        ("settings.TEST_DATABASE_URL", settings.get_test_database_url()),
+        ("settings.TEST_DATABASE_URL_DIRECT", settings.get_test_direct_database_url()),
     ]
-    for candidate in persistent_candidates:
+    for env_key in _PERSISTENT_DB_ENV_KEYS:
+        raw_env_val = source_env.get(env_key, "").strip()
+        if raw_env_val:
+            persistent_candidates.append((f"env.{env_key}", raw_env_val))
+
+    for source_label, candidate in persistent_candidates:
         if not candidate:
             continue
-        cp = make_url(candidate)
-        if (
-            (cp.host or "").lower() == host
-            and (cp.database or "") == (parsed.database or "")
-            and (cp.port or 5432) == (parsed.port or 5432)
-        ):
+        if _canonical_db_target(candidate) == target_identity:
             pytest.fail(
-                "DISPOSABLE_MIGRATION_DATABASE_URL must not match any persistent app/test URL."
+                "DISPOSABLE_MIGRATION_DATABASE_URL must not match any persistent app/test URL "
+                f"(collided with {source_label})."
             )
     return normalized
 
 
-def test_destructive_migration_guard_rejects_neon_and_persistent_urls() -> None:
+def test_destructive_migration_guard_rejects_neon_and_persistent_urls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     s = Settings(_env_file=None, database_url=POOLED_URL, database_url_direct=DIRECT_URL)
     with pytest.raises(pytest.fail.Exception, match="Neon endpoint"):
         _validate_disposable_migration_target(DIRECT_URL, s)
@@ -466,6 +508,45 @@ def test_destructive_migration_guard_rejects_neon_and_persistent_urls() -> None:
     s_local = Settings(_env_file=None, database_url=local_app_url)
     with pytest.raises(pytest.fail.Exception, match="must not match"):
         _validate_disposable_migration_target(local_app_url, s_local)
+
+    # Equivalent loopback aliases, explicit vs default port, and scheme variations must collide.
+    for equiv_url in (
+        "postgresql://other:pass@127.0.0.1/quriosity_dev",
+        "postgresql+psycopg://other:pass@127.0.0.1:5432/quriosity_dev",
+        "postgresql+asyncpg://other:pass@[::1]:5432/quriosity_dev",
+        "postgres://other:pass@LOCALHOST./quriosity_dev",
+    ):
+        with pytest.raises(pytest.fail.Exception, match="must not match"):
+            _validate_disposable_migration_target(equiv_url, s_local)
+
+    # Environment-provided persistent URLs must remain visible even when absent from Settings.
+    empty_settings = Settings(_env_file=None)
+    env_url = "postgresql://app:pass@127.0.0.1:5432/quriosity_persist_env"
+    monkeypatch.setenv("TEST_DATABASE_URL_DIRECT", env_url)
+    with pytest.raises(pytest.fail.Exception, match="env.TEST_DATABASE_URL_DIRECT"):
+        _validate_disposable_migration_target(
+            "postgresql://mig:pass@localhost/quriosity_persist_env",
+            empty_settings,
+        )
+
+    # Distinct database name on isolated local host passes.
+    safe_url = "postgresql://ci:ci@localhost:5432/quriosity_mig_disposable_unit"
+    assert _validate_disposable_migration_target(safe_url, empty_settings).startswith(
+        "postgresql+psycopg://"
+    )
+
+
+def test_isolate_unit_env_preserves_persistent_vars_for_destructive_migration_marker() -> None:
+    from tests.conftest import should_preserve_db_env
+
+    def make_request(markers: set[str]) -> MagicMock:
+        req = MagicMock(spec=pytest.FixtureRequest)
+        req.node.get_closest_marker = lambda name: object() if name in markers else None
+        return req
+
+    assert should_preserve_db_env(make_request({"destructive_migration"})) is True
+    assert should_preserve_db_env(make_request({"db_integration"})) is True
+    assert should_preserve_db_env(make_request(set())) is False
 
 
 @pytest.mark.db_integration
@@ -516,7 +597,7 @@ async def test_live_test_database_pooled_direct_and_schema_non_destructive() -> 
         # Non-destructive schema, revision, constraint & index inspection.
         async with direct_engine.connect() as conn:
             rev = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
-            assert rev == "20261226_0002"
+            assert rev == _get_expected_alembic_head()
             tables = set(
                 (
                     await conn.execute(
@@ -588,7 +669,7 @@ async def test_disposable_ephemeral_migration_roundtrip(
     try:
         async with verify_engine.connect() as conn:
             rev = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
-            assert rev == "20261226_0002"
+            assert rev == _get_expected_alembic_head()
             tables = set(
                 (
                     await conn.execute(

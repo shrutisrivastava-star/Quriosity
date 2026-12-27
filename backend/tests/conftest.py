@@ -14,10 +14,25 @@ from app.main import create_app
 configure_windows_selector_event_loop()
 
 
+PRESERVED_DB_MARKERS = ("db_integration", "destructive_migration")
+
+
+def should_preserve_db_env(request: pytest.FixtureRequest) -> bool:
+    """Return True when the test must keep host/env persistent DB URLs visible to safeguards."""
+    return any(
+        request.node.get_closest_marker(marker) is not None for marker in PRESERVED_DB_MARKERS
+    )
+
+
 @pytest.fixture(autouse=True)
 def isolate_unit_env(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep ordinary unit tests isolated from host/shell database environment variables."""
-    if request.node.get_closest_marker("db_integration") is not None:
+    """Keep ordinary unit tests isolated from host/shell database environment variables.
+
+    Database integration and destructive migration tests keep all configured
+    persistent database variables intact so safety guards can inspect and reject
+    collisions against persistent application or testing databases.
+    """
+    if should_preserve_db_env(request):
         return
     for key in (
         "APP_ENV",
