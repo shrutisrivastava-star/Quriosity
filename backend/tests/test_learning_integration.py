@@ -1,0 +1,447 @@
+"""Non-destructive PostgreSQL integration tests for Learning Academy and progress rules."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import uuid
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import IntegrityError
+
+from app.core.config import Settings
+from app.db.engine import build_async_engine
+from app.db.models import Course, Lesson, LessonCompletion, Section, User
+from app.db.session import create_session_factory
+from app.main import create_app
+from app.services.curriculum_sync import (
+    DEFAULT_CURRICULUM_DIR,
+    load_and_validate_curriculum,
+    sync_curriculum_to_db,
+)
+
+
+def _get_test_db_urls() -> tuple[str, str]:
+    settings = Settings()
+    pooled = settings.get_test_database_url() or os.getenv("TEST_DATABASE_URL")
+    direct = settings.get_test_direct_database_url() or os.getenv("TEST_DATABASE_URL_DIRECT")
+    if not pooled or not direct:
+        pytest.skip("TEST_DATABASE_URL / TEST_DATABASE_URL_DIRECT not configured.")
+    return pooled, direct
+
+
+@pytest.mark.db_integration
+@pytest.mark.asyncio
+async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() -> None:
+    pooled_url, direct_url = _get_test_db_urls()
+    run_id = uuid.uuid4().hex[:10]
+    user_a_email = f"p1-a-{run_id}@example.com"
+    user_b_email = f"p1-b-{run_id}@example.com"
+    temp_course_id = f"course-p1-tmp-{run_id}"
+    temp_sec_id = f"sec-p1-tmp-{run_id}"
+    temp_req_id = f"lesson-p1-req-{run_id}"
+    temp_opt_id = f"lesson-p1-opt-{run_id}"
+    temp_unpub_id = f"lesson-p1-unpub-{run_id}"
+    temp_ret_id = f"lesson-p1-ret-{run_id}"
+    temp_new_req_id = f"lesson-p1-newreq-{run_id}"
+    temp_zero_course_id = f"course-p1-zero-{run_id}"
+    temp_zero_sec_id = f"sec-p1-zero-{run_id}"
+    temp_zero_opt_id = f"lesson-p1-zeroopt-{run_id}"
+
+    test_settings = Settings(
+        _env_file=None,
+        app_env="test",
+        database_required=True,
+        database_url=pooled_url,
+        database_url_direct=direct_url,
+        jwt_secret_key="a" * 64,
+        cookie_secure=False,
+    )
+    app = create_app(settings=test_settings)
+    direct_engine = build_async_engine(direct_url, pooled=False, connect_timeout_seconds=10.0)
+    direct_factory = create_session_factory(direct_engine)
+    created_user_ids: list[uuid.UUID] = []
+
+    try:
+        # 1. Verify repeated curriculum sync is strictly idempotent.
+        bundle = load_and_validate_curriculum(DEFAULT_CURRICULUM_DIR)
+        async with direct_factory() as s:
+            await sync_curriculum_to_db(s, bundle, dry_run=False)
+            await s.commit()
+        async with direct_factory() as s:
+            repeat = await sync_curriculum_to_db(s, bundle, dry_run=False)
+            await s.commit()
+            assert repeat.courses_created == 0
+            assert repeat.lessons_created == 0
+            assert repeat.lessons_updated == 0
+            assert repeat.unchanged_lessons == 16
+
+        # 2. Seed isolated synthetic course/lessons to verify edge rules without altering real data.
+        async with direct_factory() as s:
+            s.add(
+                Course(
+                    id=temp_course_id,
+                    slug=temp_course_id,
+                    title="Synthetic P1 Rule Test Course",
+                    description="Temporary test course.",
+                    difficulty="beginner",
+                    topics=["test-synthetic"],
+                    prerequisites=[],
+                    learning_outcomes=["Test rule verification."],
+                    estimated_minutes=10,
+                    sort_order=990,
+                    is_published=True,
+                    is_retired=False,
+                    curriculum_version="1.0.0",
+                )
+            )
+            s.add(
+                Course(
+                    id=temp_zero_course_id,
+                    slug=temp_zero_course_id,
+                    title="Synthetic Zero Required Course",
+                    description="Temporary zero-required course.",
+                    difficulty="beginner",
+                    topics=["test-synthetic"],
+                    prerequisites=[],
+                    learning_outcomes=["Test zero required rule."],
+                    estimated_minutes=5,
+                    sort_order=991,
+                    is_published=True,
+                    is_retired=False,
+                    curriculum_version="1.0.0",
+                )
+            )
+            await s.flush()
+            s.add_all(
+                [
+                    Section(
+                        id=temp_sec_id,
+                        course_id=temp_course_id,
+                        slug="sec-main",
+                        title="Main",
+                        sort_order=0,
+                        is_published=True,
+                    ),
+                    Section(
+                        id=temp_zero_sec_id,
+                        course_id=temp_zero_course_id,
+                        slug="sec-zero",
+                        title="Optional Only",
+                        sort_order=0,
+                        is_published=True,
+                    ),
+                ]
+            )
+            await s.flush()
+            s.add_all(
+                [
+                    Lesson(
+                        id=temp_req_id,
+                        course_id=temp_course_id,
+                        section_id=temp_sec_id,
+                        slug=temp_req_id,
+                        title="Required Synthetic Lesson",
+                        summary="Required test lesson.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=0,
+                        is_required=True,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=True,
+                        content_ref="synthetic/req.json",
+                        content_blocks=[{"type": "paragraph", "text": "Required body."}],
+                        curriculum_version="1.0.0",
+                        content_hash="0" * 64,
+                    ),
+                    Lesson(
+                        id=temp_opt_id,
+                        course_id=temp_course_id,
+                        section_id=temp_sec_id,
+                        slug=temp_opt_id,
+                        title="Optional Synthetic Lesson",
+                        summary="Optional test lesson.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=1,
+                        is_required=False,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=True,
+                        content_ref="synthetic/opt.json",
+                        content_blocks=[{"type": "paragraph", "text": "Optional body."}],
+                        curriculum_version="1.0.0",
+                        content_hash="1" * 64,
+                    ),
+                    Lesson(
+                        id=temp_unpub_id,
+                        course_id=temp_course_id,
+                        section_id=temp_sec_id,
+                        slug=temp_unpub_id,
+                        title="Draft Unpublished Lesson",
+                        summary="Secret unpublished draft.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=2,
+                        is_required=True,
+                        is_published=False,
+                        is_retired=False,
+                        is_public=False,
+                        content_ref="synthetic/unpub.json",
+                        content_blocks=[{"type": "paragraph", "text": "NEVER LEAK"}],
+                        curriculum_version="1.0.0",
+                        content_hash="2" * 64,
+                    ),
+                    Lesson(
+                        id=temp_ret_id,
+                        course_id=temp_course_id,
+                        section_id=temp_sec_id,
+                        slug=temp_ret_id,
+                        title="Retired Historical Lesson",
+                        summary="Retired lesson.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=3,
+                        is_required=True,
+                        is_published=False,
+                        is_retired=True,
+                        is_public=False,
+                        content_ref="synthetic/ret.json",
+                        content_blocks=[{"type": "paragraph", "text": "Retired."}],
+                        curriculum_version="1.0.0",
+                        content_hash="3" * 64,
+                    ),
+                    Lesson(
+                        id=temp_zero_opt_id,
+                        course_id=temp_zero_course_id,
+                        section_id=temp_zero_sec_id,
+                        slug=temp_zero_opt_id,
+                        title="Only Optional Lesson",
+                        summary="Optional only.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=0,
+                        is_required=False,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=True,
+                        content_ref="synthetic/zero.json",
+                        content_blocks=[{"type": "paragraph", "text": "Optional."}],
+                        curriculum_version="1.0.0",
+                        content_hash="4" * 64,
+                    ),
+                ]
+            )
+            await s.commit()
+
+        # 3. Exercise real FastAPI endpoints via lifespan.
+        async with app.router.lifespan_context(app):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://localhost:5173") as client:
+                # Public catalogue lists active published courses and excludes lesson bodies.
+                r_courses = await client.get("/api/v1/courses")
+                assert r_courses.status_code == 200
+                courses_payload = r_courses.json()["data"]
+                slugs = {c["slug"] for c in courses_payload["courses"]}
+                assert "quantum-computing-fundamentals" in slugs
+                assert "quantum-systems-and-algorithms" in slugs
+                assert "advanced-quantum-computing" in slugs
+                assert "content_blocks" not in r_courses.text
+
+                # Public course detail excludes unpublished & retired lessons.
+                r_course = await client.get(f"/api/v1/courses/{temp_course_id}")
+                assert r_course.status_code == 200
+                returned_ids = {
+                    ls["id"] for sec in r_course.json()["data"]["sections"] for ls in sec["lessons"]
+                }
+                assert returned_ids == {temp_req_id, temp_opt_id}
+                assert "NEVER LEAK" not in r_course.text
+
+                # Direct access to unpublished or retired lessons returns 404.
+                assert (await client.get(f"/api/v1/lessons/{temp_unpub_id}")).status_code == 404
+                assert (await client.get(f"/api/v1/lessons/{temp_ret_id}")).status_code == 404
+                assert (await client.get("/api/v1/lessons/does-not-exist-xyz")).status_code == 404
+
+                # Reading a public lesson works without auth.
+                r_lesson = await client.get("/api/v1/lessons/superposition")
+                assert r_lesson.status_code == 200
+                assert r_lesson.json()["data"]["id"] == "lesson-qc-superposition"
+
+                # Register User A and User B.
+                headers = {"Origin": "http://localhost:5173", "X-Requested-With": "XMLHttpRequest"}
+                reg_a = await client.post(
+                    "/api/v1/auth/register",
+                    headers=headers,
+                    json={
+                        "email": user_a_email,
+                        "display_name": "Learner Alpha",
+                        "password": "StrongPassword!12345",
+                    },
+                )
+                assert reg_a.status_code == 201
+                token_a = reg_a.json()["data"]["access_token"]
+                uid_a = uuid.UUID(reg_a.json()["data"]["user"]["id"])
+                created_user_ids.append(uid_a)
+
+                reg_b = await client.post(
+                    "/api/v1/auth/register",
+                    headers=headers,
+                    json={
+                        "email": user_b_email,
+                        "display_name": "Learner Beta",
+                        "password": "StrongPassword!12345",
+                    },
+                )
+                assert reg_b.status_code == 201
+                token_b = reg_b.json()["data"]["access_token"]
+                uid_b = uuid.UUID(reg_b.json()["data"]["user"]["id"])
+                created_user_ids.append(uid_b)
+
+                auth_a = {"Authorization": f"Bearer {token_a}"}
+                auth_b = {"Authorization": f"Bearer {token_b}"}
+
+                # Reading does NOT auto-complete.
+                prog_a0 = (await client.get("/api/v1/me/progress", headers=auth_a)).json()["data"]
+                assert prog_a0["completed_lessons_count"] == 0
+
+                # Concurrent duplicate completion requests remain strictly idempotent.
+                r1, r2, r3 = await asyncio.gather(
+                    client.put(f"/api/v1/lessons/{temp_req_id}/completion", headers=auth_a),
+                    client.put(f"/api/v1/lessons/{temp_req_id}/completion", headers=auth_a),
+                    client.put(f"/api/v1/lessons/{temp_req_id}/completion", headers=auth_a),
+                )
+                assert [r1.status_code, r2.status_code, r3.status_code] == [200, 200, 200]
+                assert r1.json()["data"]["completed_at"] == r2.json()["data"]["completed_at"]
+                assert r2.json()["data"]["completed_at"] == r3.json()["data"]["completed_at"]
+                # Optional lesson did NOT block course completion!
+                assert r1.json()["data"]["course_completed"] is True
+
+                # Cross-user isolation: User B still has 0 completions.
+                prog_b = (await client.get("/api/v1/me/progress", headers=auth_b)).json()["data"]
+                assert prog_b["completed_lessons_count"] == 0
+                assert temp_req_id not in prog_b["completed_lesson_ids"]
+
+                # Zero-required-lessons course is NOT marked complete.
+                prog_a = (await client.get("/api/v1/me/progress", headers=auth_a)).json()["data"]
+                zero_summary = next(
+                    c for c in prog_a["courses"] if c["course_id"] == temp_zero_course_id
+                )
+                assert zero_summary["total_required_count"] == 0
+                assert zero_summary["is_completed"] is False
+
+                # Historical completion on retired lesson stays out of active totals.
+                async with direct_factory() as s:
+                    s.add(
+                        LessonCompletion(
+                            user_id=uid_a,
+                            lesson_id=temp_ret_id,
+                            curriculum_version="1.0.0",
+                        )
+                    )
+                    await s.commit()
+
+                # ON DELETE RESTRICT prevents deleting a lesson with historical completions.
+                async with direct_factory() as s:
+                    with pytest.raises(IntegrityError):
+                        await s.execute(delete(Lesson).where(Lesson.id == temp_ret_id))
+                        await s.flush()
+                    await s.rollback()
+
+                prog_a_ret = (await client.get("/api/v1/me/progress", headers=auth_a)).json()[
+                    "data"
+                ]
+                assert temp_ret_id not in prog_a_ret["completed_lesson_ids"]
+                assert prog_a_ret["historical_completed_count"] == 1
+
+                # Adding a new required published lesson recalculates course completion to False.
+                async with direct_factory() as s:
+                    s.add(
+                        Lesson(
+                            id=temp_new_req_id,
+                            course_id=temp_course_id,
+                            section_id=temp_sec_id,
+                            slug=temp_new_req_id,
+                            title="Newly Published Required Lesson",
+                            summary="New required lesson.",
+                            difficulty="beginner",
+                            estimated_minutes=5,
+                            sort_order=4,
+                            is_required=True,
+                            is_published=True,
+                            is_retired=False,
+                            is_public=True,
+                            content_ref="synthetic/newreq.json",
+                            content_blocks=[{"type": "paragraph", "text": "New."}],
+                            curriculum_version="1.0.0",
+                            content_hash="5" * 64,
+                        )
+                    )
+                    await s.commit()
+
+                prog_a_new = (await client.get("/api/v1/me/progress", headers=auth_a)).json()[
+                    "data"
+                ]
+                temp_summary = next(
+                    c for c in prog_a_new["courses"] if c["course_id"] == temp_course_id
+                )
+                assert temp_summary["total_required_count"] == 2
+                assert temp_summary["completed_required_count"] == 1
+                assert temp_summary["is_completed"] is False
+
+                # Title/slug edit preserves completion via stable lesson_id.
+                async with direct_factory() as s:
+                    target = (
+                        await s.execute(select(Lesson).where(Lesson.id == temp_req_id))
+                    ).scalar_one()
+                    target.title = "Renamed Synthetic Lesson"
+                    target.slug = f"{temp_req_id}-renamed"
+                    await s.commit()
+
+                prog_a_ren = (await client.get("/api/v1/me/progress", headers=auth_a)).json()[
+                    "data"
+                ]
+                assert temp_req_id in prog_a_ren["completed_lesson_ids"]
+
+                # Confirm only 1 completion row exists for (uid_a, temp_req_id).
+                async with direct_factory() as s:
+                    cnt = (
+                        await s.execute(
+                            text(
+                                "SELECT COUNT(*) FROM lesson_completions "
+                                "WHERE user_id = :uid AND lesson_id = :lid"
+                            ),
+                            {"uid": uid_a, "lid": temp_req_id},
+                        )
+                    ).scalar_one()
+                    assert cnt == 1
+    finally:
+        # Clean up ONLY synthetic records created by this test run.
+        async with direct_factory() as s:
+            if created_user_ids:
+                await s.execute(
+                    delete(LessonCompletion).where(LessonCompletion.user_id.in_(created_user_ids))
+                )
+                await s.execute(delete(User).where(User.id.in_(created_user_ids)))
+            await s.execute(
+                delete(Lesson).where(
+                    Lesson.id.in_(
+                        [
+                            temp_req_id,
+                            temp_opt_id,
+                            temp_unpub_id,
+                            temp_ret_id,
+                            temp_new_req_id,
+                            temp_zero_opt_id,
+                        ]
+                    )
+                )
+            )
+            await s.execute(delete(Section).where(Section.id.in_([temp_sec_id, temp_zero_sec_id])))
+            await s.execute(
+                delete(Course).where(Course.id.in_([temp_course_id, temp_zero_course_id]))
+            )
+            await s.commit()
+        await direct_engine.dispose()
