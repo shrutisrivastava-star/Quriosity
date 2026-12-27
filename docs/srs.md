@@ -95,7 +95,7 @@ Quriosity is a web application composed of a browser-based frontend, backend app
 ### 2.5 Design and implementation constraints
 - Preferred frontend: React + TypeScript and Tailwind CSS.
 - Preferred backend: Python + FastAPI.
-- Database: PostgreSQL; Supabase may provide managed PostgreSQL and authentication.
+- Database: PostgreSQL hosted on Neon (ADR-002 Accepted); SQLAlchemy 2 (asyncio), Alembic migrations, and FastAPI-managed password hashing and JWT sessions. Pooled connection for web queries, direct connection for migrations.
 - Quantum framework/simulator: Qiskit and Qiskit Aer.
 - AI provider preference: Gemini API, subject to validation of availability, cost, latency, and data handling.
 - One canonical versioned circuit IR must be shared across visual editing, conversion, validation, simulation, explanation, and debugging.
@@ -403,8 +403,7 @@ Quriosity is a web application composed of a browser-based frontend, backend app
 
 ## 14. Open Decisions for Architecture and Design
 
-- Final authentication provider and session-validation approach.
-- Supabase-hosted PostgreSQL versus separately managed PostgreSQL.
+- Database platform and authentication strategy resolved: PostgreSQL on Neon + FastAPI JWT auth (ADR-002 Accepted 27 Nov 2026). Avoid competing identity systems.
 - Canonical circuit IR schema, validation rules, and versioning.
 - Exact supported Qiskit code-to-IR subset.
 - Worker orchestration and sandbox/container technology.

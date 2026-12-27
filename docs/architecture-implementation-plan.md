@@ -19,7 +19,7 @@ Build Quriosity V1 as a **modular monolith**: one React/TypeScript web applicati
 
 - **Frontend:** React + TypeScript, Tailwind CSS; feature areas for Learning Academy, Circuit Studio, Code Lab, Visualization Lab, AI Mentor, and My Workspace.
 - **Backend:** FastAPI modular monolith owning authorization, business rules, persistence coordination, AI orchestration, and job management.
-- **Data:** PostgreSQL as system of record. Supabase is a candidate managed platform for PostgreSQL and authentication; choose one auth strategy.
+- **Data:** PostgreSQL hosted on Neon as system of record (ADR-002 Accepted). SQLAlchemy 2 (asyncio) with `asyncpg`, Alembic for migrations, and FastAPI-managed authentication with password hashing and signed JWT sessions. Pooled connection for web traffic; direct connection for migrations.
 - **Quantum runtime:** Qiskit + Qiskit Aer. A worker executes simulations and any permitted learner code outside the API process.
 - **AI:** Gemini through a server-side provider adapter, grounded in lessons, circuit IR, validator findings, and real simulation outputs.
 - **Canonical circuit IR:** Framework-independent, versioned JSON shared by editor, code conversion, validation, simulator translation, visualization, and AI.
@@ -403,8 +403,8 @@ Use appropriate HTTP status codes and stable machine-readable errors. Never trus
 - Public visitors browse published lessons and approved demos.
 - Authentication is required for private workspace data, persistent completion, saved experiments, and persistent AI history.
 - Every private artifact, conversation, message, run, and prediction is owner-scoped.
-- If Supabase Auth is selected, FastAPI verifies tokens and maps provider subject to app user.
-- Do not combine Supabase Auth with a second custom password/session system without a documented need.
+- Authentication is managed natively in FastAPI using secure password hashing (Argon2 or bcrypt) and signed JWT sessions (ADR-002 Accepted).
+- Do not introduce Neon Auth or another competing custom identity system without approval. Keep the application fully portable to standard PostgreSQL providers.
 - Define retention/deletion behavior for conversations, code, logs, and temporary files.
 - Keep API keys server-side; never commit `.env` or expose secrets in frontend bundles.
 
@@ -438,30 +438,30 @@ Use appropriate HTTP status codes and stable machine-readable errors. Never trus
 
 | Area | Recommendation | Status |
 |---|---|---|
-| Frontend | React + TypeScript + Tailwind | Recommended |
-| Backend | Python + FastAPI modular monolith | Recommended |
-| Database | PostgreSQL | Recommended |
-| Managed platform | Evaluate Supabase for DB and Auth | Open |
-| Authentication | One provider; Supabase Auth if selected | Open |
+| Frontend | React + TypeScript + Tailwind | Accepted (ADR-006) |
+| Backend | Python + FastAPI modular monolith | Accepted (ADR-001) |
+| Database | PostgreSQL (Neon) | Accepted (ADR-002) |
+| Managed platform | Neon (PostgreSQL with PgBouncer pooling) | Accepted (ADR-002) |
+| Authentication | FastAPI-managed password hashing & JWT sessions | Accepted (ADR-002) |
 | Quantum SDK | Qiskit | Recommended |
 | Simulator | Qiskit Aer | Recommended |
 | AI | Gemini through provider adapter | Provisional; validate model/cost/limits |
 | Editor | Monaco | Recommended; validate performance |
 | Charts/3D | Plotly / Three.js | Recommended where justified |
-| Math | KaTeX or MathJax | Choose one |
+| Math | KaTeX | Accepted (ADR-009) |
 | Queue | DB-backed or lightweight queue | Open |
 | Deployment | Dockerized API/worker; static/web frontend | Recommended; host open |
 
 ### ADRs to record
-- ADR-001: Application architecture and deployment boundaries (modular monolith + isolated worker).
-- ADR-002: Supabase versus separate PostgreSQL/auth provider.
-- ADR-003: Worker queue and isolation implementation.
-- ADR-004: Circuit IR v1 schema and migration policy.
-- ADR-005: Gemini model, evaluation, limits, fallback.
-- ADR-006: Frontend stack and state boundaries.
-- ADR-007: Hosting topology and secrets management.
-- ADR-008: Execution quotas, timeouts, retention based on measurements.
-- ADR-009: Curriculum content format and math rendering.
+- ADR-001: Application architecture and deployment boundaries (modular monolith + isolated worker) — Accepted.
+- ADR-002: PostgreSQL on Neon, SQLAlchemy 2 async, Alembic migrations, and FastAPI JWT auth — Accepted.
+- ADR-003: Worker queue and isolation implementation (no ordinary subprocess execution) — Proposed.
+- ADR-004: Circuit IR v1 schema and migration policy (minimal contract in Phase 0; finalize in Phase 2) — Open.
+- ADR-005: Gemini model, evaluation, limits, fallback — Provisional.
+- ADR-006: Frontend stack and state boundaries (React + TS + Tailwind, PELAGIC design) — Accepted.
+- ADR-007: Hosting topology and secrets management — Open.
+- ADR-008: Execution quotas, timeouts, retention (provisional 16 qubits, 8192 shots until benchmarked) — Open.
+- ADR-009: Curriculum content format and math rendering (KaTeX) — Accepted.
 
 ---
 
@@ -547,13 +547,11 @@ Preserve extension points only where useful. Do not create unused abstraction la
 
 ## 21. Open questions before implementation
 
-- Confirm Supabase Auth versus another single authentication provider.
-- Select hosting and verify isolated worker containers, outbound network controls, database persistence, and secrets support.
-- Choose queue mechanism based on deployment and worker requirements.
-- Validate Gemini availability, cost, rate limits, latency, and quantum-domain quality.
-- Finalize IR gate identifiers, operand order, rotation units, measurement semantics, and versioning.
-- Choose KaTeX or MathJax and standardize lesson content format.
-- Set measured resource limits, retention periods, and rate limits before public code execution.
+- Select hosting provider and verify isolated worker containers, outbound network controls, and secrets support.
+- Choose queue mechanism based on deployment and worker requirements (Phase 3).
+- Validate Gemini availability, cost, rate limits, latency, and quantum-domain quality (Phase 5).
+- Finalize full IR gate identifiers, operand order, rotation units, measurement semantics, and versioning (Phase 2).
+- Set measured resource limits, retention periods, and rate limits before public code execution (benchmark provisional 16-qubit / 8192-shot limits).
 - Decide whether Code Lab execution launches publicly or remains gated until sandbox review passes.
 
 ---

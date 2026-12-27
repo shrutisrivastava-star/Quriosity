@@ -28,7 +28,7 @@ Quriosity follows a **modular monolith** backend architecture with a **separatel
 
 - **Frontend:** React + TypeScript with Vite, styled with Tailwind CSS following the editorial, dark, scientific instrument design system inspired by the PELAGIC reference.
 - **Backend API:** Python + FastAPI modular monolith providing structured REST APIs (`/api/v1`), domain logic, deterministic circuit validation, and AI orchestration.
-- **Data & Auth:** PostgreSQL relational database with support for Supabase Auth and migrations via Alembic.
+- **Data & Auth:** PostgreSQL hosted on Neon with SQLAlchemy 2 (asyncio), Alembic migrations, and FastAPI-managed authentication with secure password hashing and signed JWT sessions. Uses pooled connections for application queries and direct connections for migrations.
 - **Quantum Engine:** Qiskit and Qiskit Aer as the sole exposed V1 simulation backend.
 - **Execution Isolation:** Student Python code and simulation runs are dispatched to an isolated execution worker running in a sandbox with restricted CPU, memory, time, filesystem, and disabled outbound network access.
 - **Canonical Circuit IR:** Framework-independent, versioned JSON schema acting as the single source of truth across visual editor, code generator, AST parser, validator, simulator, and AI context.
@@ -57,7 +57,7 @@ All specifications and architectural standards are preserved in the `docs/` dire
 
 Implementation is executed in nine strict sequential phases. Features from later phases or V2 backlogs are strictly barred from earlier phases:
 
-- [ ] **Phase 0 — Foundation and Design System** *(Current Milestone)*: Project structure, application scaffolding, shared design tokens, responsive shell, landing page, environment config, baseline tests.
+- [ ] **Phase 0 — Foundation and Design System** *(Ready for owner review — `QUR-P0A-001` through `QUR-P0F-001`)*: Project structure, React 19/Vite/Tailwind v4 design system, landing page, FastAPI modular monolith, Psycopg 3 + SQLAlchemy async Neon PostgreSQL (`sslmode=verify-full`, `channel_binding=require`), Alembic migrations (`20261226_0002`), Argon2id + PyJWT session-aware authentication, Web Locks + `BroadcastChannel` multi-tab sync, CI workflow, and automated unit/integration/E2E suites.
 - [ ] **Phase 1 — Learning Academy**: Curriculum structure, lesson viewer, mathematical notation, interactive demos, lesson completion tracking.
 - [ ] **Phase 2 — Quantum Circuit Studio**: Canonical IR v1, graphical circuit canvas, gate registry, parameter editing, deterministic validation, undo/redo, save/load.
 - [ ] **Phase 3 — Simulation Engine & Code Lab**: Isolated worker, Qiskit Aer simulation (statevector + shot-based), Python editor, AST-based code-to-circuit parser, run metadata.
@@ -75,3 +75,111 @@ Implementation is executed in nine strict sequential phases. Features from later
 2. **Execution Security:** Never run arbitrary learner Python code inside the FastAPI process. All untrusted executions must run in isolated sandboxes.
 3. **Scope Discipline:** No quizzes, MCQs, flashcards, graded assessments, instructor dashboards, performance analytics, leaderboards, or multi-backend UI in V1.
 4. **Honest Quantum Behavior:** Real simulations using Qiskit Aer. Clear distinction between theoretical statevectors and finite-shot measurement statistics.
+
+---
+
+## 6. Local Development (Windows)
+
+Quriosity runs locally with **no Neon credentials, PostgreSQL, Docker, Qiskit, or AI API keys** when `DATABASE_REQUIRED=false`. When you configure Neon PostgreSQL credentials in `backend/.env`, the API executes live `SELECT 1` readiness checks and Alembic migrations.
+
+### Prerequisites
+
+- Python `3.13` (`py -3.13 --version`)
+- Node.js `v24.x` and npm `11.x` (`node --version`, `npm --version`)
+
+### One-Time Setup
+
+```powershell
+# Backend virtual environment (Python 3.13)
+py -3.13 -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+# Reproducible locked install (runtime + dev):
+# backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.lock
+
+# Frontend dependencies (reproducible from lockfile)
+cd frontend
+npm ci
+cd ..
+```
+
+### Database Configuration (`backend/.env`)
+
+Create `backend\.env` only when connecting a Neon or PostgreSQL database (never commit `backend\.env` or `.env`):
+
+```ini
+DATABASE_REQUIRED=false
+# Pooled runtime URL (PgBouncer pooler endpoint, used by FastAPI; normalized to postgresql+psycopg://)
+DATABASE_URL=postgresql://<user>:<url-encoded-password>@<ep-name>-pooler.<region>.aws.neon.tech/<db>?sslmode=require&channel_binding=require
+# Direct unpooled URL (used ONLY by Alembic migrations)
+DATABASE_URL_DIRECT=postgresql://<user>:<url-encoded-password>@<ep-name>.<region>.aws.neon.tech/<db>?sslmode=require&channel_binding=require
+```
+
+- **Optional mode (`DATABASE_REQUIRED=false`):** API starts and `/api/v1/health/ready` returns HTTP 200 with `database.status = "not_configured"` (if unset) or `"unavailable"` (if configured & unreachable).
+- **Required mode (`DATABASE_REQUIRED=true`):** `/api/v1/health/ready` verifies `SELECT 1` and returns HTTP 503 `SERVICE_NOT_READY` if `DATABASE_URL` is missing or unreachable.
+- **Direct migration URL separation:** Alembic reads `DATABASE_URL_DIRECT` (or `TEST_DATABASE_URL_DIRECT` with `-x use_test_db=true`) and never falls back to `DATABASE_URL`.
+- **Secrets:** Never commit `.env` or `backend/.env`, never paste credentials into logs or frontend `VITE_*` variables, and URL-encode special password characters (`@` -> `%40`, `/` -> `%2F`).
+
+### Start Both Applications
+
+```powershell
+# Terminal 1 — FastAPI backend (http://127.0.0.1:8000)
+.\scripts\dev-backend.ps1
+
+# Terminal 2 — Vite frontend (http://127.0.0.1:5173)
+.\scripts\dev-frontend.ps1
+```
+
+Vite proxies `/api` requests to `http://127.0.0.1:8000`.
+
+### Local URLs
+
+- Frontend: `http://127.0.0.1:5173/`
+- Dev backend health UI: `http://127.0.0.1:5173/__health` (dev-only; 404 in production builds)
+- Dev design system reference: `http://127.0.0.1:5173/__design` (dev-only; 404 in production builds)
+- Backend liveness: `http://127.0.0.1:8000/api/v1/health/live`
+- Backend readiness: `http://127.0.0.1:8000/api/v1/health/ready`
+- FastAPI OpenAPI docs: `http://127.0.0.1:8000/docs`
+
+### Database & Alembic Commands
+
+```powershell
+# Check config & live connectivity (add -RequireConfigured to enforce non-empty URL)
+.\scripts\check-db.ps1
+
+# Alembic inspection & migrations (from scripts/)
+.\scripts\db-migrate.ps1 -Command heads
+.\scripts\db-migrate.ps1 -Command history
+.\scripts\db-migrate.ps1 -Command offline
+.\scripts\db-migrate.ps1 -Command upgrade
+# Target isolated TEST_DATABASE_URL_DIRECT:
+.\scripts\db-migrate.ps1 -Command upgrade -TestDb
+```
+
+### Verification Commands
+
+```powershell
+# Backend
+cd backend
+.\.venv\Scripts\pytest.exe -v
+.\.venv\Scripts\ruff.exe check app tests alembic
+.\.venv\Scripts\ruff.exe format --check app tests alembic
+.\.venv\Scripts\mypy.exe
+cd ..
+
+# Frontend
+cd frontend
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+npm run build
+cd ..
+```
+
+### Troubleshooting Database Connections
+
+- **Connection scheme normalization:** Standard Neon URLs (`postgresql://` / `postgres://`) as well as `postgresql+psycopg://` or `postgresql+asyncpg://` are normalized automatically to `postgresql+psycopg://`.
+- **Special characters in password:** Percent-encode characters such as `@`, `/`, `#`, or `:` before placing them in the URL.
+- **Neon TLS & channel binding:** `?sslmode=require` is automatically upgraded to `sslmode=verify-full` using trusted CAs (`certifi`), alongside `channel_binding=require` (`SCRAM-SHA-256-PLUS`).
+- **Alembic refuses pooled URL:** Set `DATABASE_URL_DIRECT` to the unpooled endpoint (`ep-...region.neon.tech`, without `-pooler`).
+- **Pytest isolation:** Default `pytest` runs strictly offline unit tests (`not db_integration and not destructive_migration`); pass `-m db_integration` for non-destructive live test-branch checks or `-m destructive_migration` ONLY on verified local/CI ephemeral PostgreSQL targets.

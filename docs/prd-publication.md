@@ -345,19 +345,19 @@ The proposed implementation direction is:
 
 | Area | Direction | Status |
 |---|---|---|
-| Frontend | React + TypeScript + Tailwind CSS | Recommended; confirm in architecture decisions |
-| Backend | Python + FastAPI modular monolith | Recommended |
-| Database | PostgreSQL | Recommended |
-| Managed database/auth | Evaluate Supabase; use one coherent identity strategy | Open decision |
+| Frontend | React + TypeScript + Tailwind CSS | Accepted (ADR-006) |
+| Backend | Python + FastAPI modular monolith | Accepted (ADR-001) |
+| Database | PostgreSQL hosted on Neon | Accepted (ADR-002) |
+| Managed database/auth | Neon PostgreSQL with pooled/direct connections; FastAPI-managed JWT auth | Accepted (ADR-002) |
 | Quantum SDK | Qiskit | Recommended |
 | Simulator | Qiskit Aer | V1 target |
-| Circuit interchange | Versioned framework-independent circuit IR | Required design decision before editor/simulator integration |
-| AI | Gemini through a server-side provider adapter | Provisional; validate model quality, cost, latency, and limits |
+| Circuit interchange | Versioned framework-independent circuit IR | Required design decision before editor/simulator integration (ADR-004) |
+| AI | Gemini through a server-side provider adapter | Provisional; validate model quality, cost, latency, and limits (ADR-005) |
 | Code editor | Monaco Editor | Recommended; verify bundle and performance impact |
 | Visualization | Plotly and/or Three.js where justified | Choose per visualization; avoid unnecessary 3D |
-| Math rendering | KaTeX or MathJax | Open decision; choose one |
-| Execution | Separate isolated worker process/container | Required security boundary |
-| Deployment | Dockerized API/worker and secure web hosting | Host/provider open |
+| Math rendering | KaTeX | Accepted (ADR-009) |
+| Execution | Separate isolated worker process/container | Required security boundary (ADR-001, ADR-003) |
+| Deployment | Dockerized API/worker and secure web hosting | Host/provider open (ADR-007) |
 
 The recommended deployment shape is a modular monolith plus an isolated execution worker, not a fleet of microservices. Logical application modules should have clear responsibilities even when deployed together.
 

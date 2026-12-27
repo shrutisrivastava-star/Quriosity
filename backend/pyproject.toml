@@ -1,0 +1,39 @@
+[project]
+name = "quriosity-backend"
+version = "0.1.0"
+description = "Quriosity API modular monolith backend (Phase 0A foundation)"
+requires-python = ">=3.13,<3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers -m \"not db_integration and not destructive_migration\""
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "db_integration: non-destructive integration tests requiring persistent TEST_DATABASE_URL / TEST_DATABASE_URL_DIRECT",
+    "destructive_migration: destructive upgrade/downgrade round-trip tests permitted ONLY on explicitly verified non-Neon disposable PostgreSQL",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+packages = ["app"]
+plugins = ["pydantic.mypy"]

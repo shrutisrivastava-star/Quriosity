@@ -1,0 +1,165 @@
+import { lazy, Suspense, useEffect } from 'react';
+import { Route, Routes, useLocation } from 'react-router-dom';
+import { LoadingState, ToastProvider, TooltipProvider } from '../components/ui';
+import { AuthPage } from '../features/auth/AuthPage';
+import { LandingPage } from '../features/landing/LandingPage';
+import { FeatureEntryPage } from '../features/routes/FeatureEntryPage';
+import { PUBLIC_FEATURE_ENTRIES } from '../features/routes/routeConfigs';
+import { ProtectedRoute } from '../features/workspace/ProtectedRoute';
+import { WorkspacePage } from '../features/workspace/WorkspacePage';
+import { AuthProvider } from '../lib/auth/AuthContext';
+import { AppShell } from './AppShell';
+import { NotFoundPage } from './NotFoundPage';
+
+// Statically gated by import.meta.env.DEV so Vite/Rollup excludes dev-only routes from production builds.
+const DevDesignReferencePage = import.meta.env.DEV
+  ? lazy(() => import('../features/design-reference/DesignReferencePage'))
+  : null;
+
+const DevHealthPage = import.meta.env.DEV
+  ? lazy(() => import('../features/dev/DevHealthPage'))
+  : null;
+
+interface AppProps {
+  enableDevRoutes?: boolean;
+}
+
+function ScrollManager() {
+  const { pathname, hash } = useLocation();
+
+  useEffect(() => {
+    if (hash) {
+      const target = document.getElementById(hash.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: 'auto' });
+        return;
+      }
+    }
+    window.scrollTo(0, 0);
+  }, [pathname, hash]);
+
+  return null;
+}
+
+export function App({ enableDevRoutes = import.meta.env.DEV }: AppProps) {
+  const showDesignRoute = enableDevRoutes && DevDesignReferencePage !== null;
+  const showHealthRoute = enableDevRoutes && DevHealthPage !== null;
+
+  return (
+    <TooltipProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <ScrollManager />
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <AppShell flush>
+                  <LandingPage />
+                </AppShell>
+              }
+            />
+            <Route
+              path="/learn"
+              element={
+                <AppShell width="reading">
+                  <FeatureEntryPage {...PUBLIC_FEATURE_ENTRIES.learn} />
+                </AppShell>
+              }
+            />
+            <Route
+              path="/studio"
+              element={
+                <AppShell width="reading">
+                  <FeatureEntryPage {...PUBLIC_FEATURE_ENTRIES.studio} />
+                </AppShell>
+              }
+            />
+            <Route
+              path="/code-lab"
+              element={
+                <AppShell width="reading">
+                  <FeatureEntryPage {...PUBLIC_FEATURE_ENTRIES['code-lab']} />
+                </AppShell>
+              }
+            />
+            <Route
+              path="/visualize"
+              element={
+                <AppShell width="reading">
+                  <FeatureEntryPage {...PUBLIC_FEATURE_ENTRIES.visualize} />
+                </AppShell>
+              }
+            />
+            <Route
+              path="/mentor"
+              element={
+                <AppShell width="reading">
+                  <FeatureEntryPage {...PUBLIC_FEATURE_ENTRIES.mentor} />
+                </AppShell>
+              }
+            />
+            <Route
+              path="/workspace"
+              element={
+                <AppShell width="content">
+                  <ProtectedRoute>
+                    <WorkspacePage />
+                  </ProtectedRoute>
+                </AppShell>
+              }
+            />
+            <Route
+              path="/auth/login"
+              element={
+                <AppShell width="content">
+                  <AuthPage mode="login" />
+                </AppShell>
+              }
+            />
+            <Route
+              path="/auth/register"
+              element={
+                <AppShell width="content">
+                  <AuthPage mode="register" />
+                </AppShell>
+              }
+            />
+            {showDesignRoute && (
+              <Route
+                path="/__design"
+                element={
+                  <AppShell width="content">
+                    <Suspense fallback={<LoadingState label="Loading design reference…" />}>
+                      <DevDesignReferencePage />
+                    </Suspense>
+                  </AppShell>
+                }
+              />
+            )}
+            {showHealthRoute && (
+              <Route
+                path="/__health"
+                element={
+                  <AppShell width="reading">
+                    <Suspense fallback={<LoadingState label="Loading backend diagnostics…" />}>
+                      <DevHealthPage />
+                    </Suspense>
+                  </AppShell>
+                }
+              />
+            )}
+            <Route
+              path="*"
+              element={
+                <AppShell width="reading">
+                  <NotFoundPage />
+                </AppShell>
+              }
+            />
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
+    </TooltipProvider>
+  );
+}

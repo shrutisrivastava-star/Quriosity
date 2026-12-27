@@ -36,7 +36,7 @@ Deliver a responsive quantum learning and experimentation platform that supports
 - Use one versioned, framework-independent circuit representation across the visual editor, conversion layer, simulator adapter, visualization, and AI context.
 - Deterministic code owns validation, simulation, and calculations; AI explains and suggests.
 - Expose Qiskit Aer only in V1.
-- Use one coherent authentication strategy; do not combine Supabase Auth and a second custom identity system without an approved reason.
+- Use one coherent authentication strategy: FastAPI-managed authentication with password hashing and JWT sessions backed by Neon PostgreSQL (ADR-002 Accepted).
 - Keep provider secrets on the server.
 
 ## 3. Status definitions
@@ -58,7 +58,7 @@ This is a planning baseline; it does not claim that repository setup or implemen
 
 | Phase | Name | Main outcome | Baseline status | Exit gate |
 |---:|---|---|---|---|
-| 0 | Foundation and design system | Running application foundation, navigation, auth/data direction, design system, tests | Not started | Frontend/API run locally; migrations/configuration work; baseline tests pass |
+| 0 | Foundation and design system | Running application foundation, navigation, auth/data direction, design system, tests | Ready for review | Frontend/API run locally; migrations/configuration work; baseline tests pass |
 | 1 | Learning Academy | Public curriculum, lesson viewer, notation, demonstrations, persisted completion | Not started | Lessons render; lesson completion persists; course/lesson totals are correct |
 | 2 | Quantum Circuit Studio | Canonical circuit model, visual editor, gate library, validation, saved circuits | Not started | Learner builds, validates, saves, reopens, and edits a circuit |
 | 3 | Simulation Engine and Code Lab | Qiskit Aer, Code Lab, isolated workers, supported conversions | Not started | Supported circuit/code executes for real; isolation and result tests pass |
@@ -78,25 +78,25 @@ This is a planning baseline; it does not claim that repository setup or implemen
 
 **In scope**
 
-- [ ] Inspect the repository and report existing files, dependencies, scripts, and current behavior.
-- [ ] Confirm the repository structure and module boundaries against the architecture plan.
-- [ ] Scaffold React + TypeScript frontend and FastAPI backend without unnecessary microservices.
-- [ ] Establish environment configuration and `.env.example`; ensure secrets are not committed.
-- [ ] Finalize the database/auth provider choice through an ADR before implementing competing identity paths.
-- [ ] Configure PostgreSQL connectivity, migrations, and health checks.
-- [ ] Establish the Quriosity visual tokens and shared component foundation from `design.md`.
-- [ ] Build the responsive application shell, navigation, public landing page, and route placeholders as appropriate to the design specification.
-- [ ] Add linting, formatting, type checks, unit-test setup, and a minimal CI/local validation path.
-- [ ] Add baseline API and frontend smoke tests.
+- [x] Inspect the repository and report existing files, dependencies, scripts, and current behavior. *(Evidence: `docs/audits/QUR-AUDIT-001/QURIOSITY_DEVELOPMENT_AUDIT.md`)*
+- [x] Confirm the repository structure and module boundaries against the architecture plan. *(Evidence: `frontend/`, `backend/`, `scripts/` created in `QUR-P0A-001`)*
+- [x] Scaffold React + TypeScript frontend and FastAPI backend without unnecessary microservices. *(Evidence: `QUR-P0A-001`; `vite build` & `uvicorn` verified)*
+- [x] Establish environment configuration and `.env.example`; ensure secrets are not committed. *(Evidence: `.env.example`, `.gitignore`, `backend/app/core/config.py`; reserves `DATABASE_URL` and `DATABASE_URL_DIRECT`)*
+- [x] Finalize the database/auth provider choice through an ADR before implementing competing identity paths. *(Evidence: `ADR-002 Accepted` in `docs/decisions/architecture-decisions.md`)*
+- [x] Configure PostgreSQL connectivity, migrations, and health checks. *(Evidence: `QUR-P0E-001`–`QUR-P0F-001` — Psycopg 3 async `postgresql+psycopg://` honoring `sslmode=verify-full` + `certifi` trusted root CAs & `channel_binding=require`, URL normalization in `app/core/config.py`, `NullPool` pooled engine & bounded `SET LOCAL statement_timeout` query timeouts in `app/db/engine.py`, `504 DATABASE_TIMEOUT` rollback in `app/db/session.py`, migrations `20261225_0001` -> `20261226_0002` on Neon dev & test branches, `scripts/check-db.ps1` passing on all 4 endpoints)*
+- [x] Establish the Quriosity visual tokens and shared component foundation from `design.md`. *(Evidence: `tokens.css`, `fonts.css`, `globals.css`, `components/layout/`, `components/ui/`, `/__design` dev reference verified in `QUR-P0B-001`; typography, bounded priority `ToastProvider`, batched Toast ID fix, and Popover `aria-label` verified in `QUR-P0C-001`–`QUR-P0F-001`)*
+- [x] Build the responsive application shell, navigation, public landing page, and route placeholders as appropriate to the design specification. *(Evidence: `SiteHeader` accessible `User` account menu, `MobileNavigation`, `Footer`, `ScrollManager`, open observatory `LandingPage`, SVG favicon, `/learn`, `/studio`, `/code-lab`, `/visualize`, `/mentor`, `/workspace`, `/auth/*`, `*`, and dev-only `/__health` verified in `QUR-P0C-001`–`QUR-P0F-001`)*
+- [x] Add linting, formatting, type checks, unit-test setup, and a minimal CI/local validation path. *(Evidence: local Ruff, mypy, ESLint, Prettier, tsc, pytest, Vitest, Playwright Chromium E2E + `axe-core` verified cleanly; `.github/workflows/ci.yml` authored and YAML-validated locally — GitHub-hosted execution pending repository push)*
+- [x] Add baseline API and frontend smoke tests. *(Evidence: 40 offline backend unit + 2 non-destructive live Neon integration + 1 isolated CI destructive migration pytest tests, 54 frontend Vitest tests, and real Chromium multi-tab auto-refresh E2E suite in `QUR-P0F-001`)*
 
 **Exit criteria**
 
-- [ ] Frontend and API start using documented commands.
-- [ ] Database connection and migrations work in the chosen environment.
-- [ ] Authentication strategy is recorded and one minimal end-to-end identity flow is validated, if auth is included in Phase 0 implementation scope.
-- [ ] Shared design tokens, navigation, and responsive shell are present.
-- [ ] `.env.example` contains names and safe placeholders only; no secrets are present in Git.
-- [ ] Baseline automated tests and static checks pass.
+- [x] Frontend and API start using documented commands. *(Evidence: `docs/reports/QUR-P0A-001.md`–`docs/reports/QUR-P0F-001.md`, `scripts/dev-backend.ps1` with `--loop asyncio:SelectorEventLoop`)*
+- [x] Database connection and migrations work in the chosen environment. *(Evidence: `QUR-P0F-001` — Neon PostgreSQL 18.7 dev & test branches at `20261226_0002 (head)`; `sslmode=verify-full` + `channel_binding=require` + `SET LOCAL statement_timeout` verified; destructive round-trip isolated cleanly under `destructive_migration`)*
+- [x] Authentication strategy is recorded and one minimal end-to-end identity flow is validated, if auth is included in Phase 0 implementation scope. *(Evidence: `ADR-002` + Argon2id, PyJWT HS256, `auth_sessions`/`refresh_tokens`, session-aware revocation in `get_current_user`, single-use rotation & replay revocation, CSRF/CORS, Web Locks + `BroadcastChannel` multi-tab coordinator, `/auth/login`, `/auth/register`, protected `/workspace`, and live Chromium multi-tab auto-refresh E2E verified in `QUR-P0F-001`)*
+- [x] Shared design tokens, navigation, and responsive shell are present. *(Evidence: `QUR-P0B-001`–`QUR-P0F-001` verified across 9 viewports 320px–2560px + 200% zoom reflow with 0 overflow and 0 `axe-core` violations)*
+- [x] `.env.example` contains names and safe placeholders only; no secrets are present in Git. *(Evidence: `.env.example` placeholders only; `git check-ignore -v backend/.env` verified)*
+- [x] Baseline automated tests and static checks pass. *(Evidence: 54/54 Vitest + 40/40 offline backend unit pytest + 2/2 non-destructive Neon integration + tsc + ESLint + Prettier + Ruff + mypy + npm audit 0 vulnerabilities in `QUR-P0F-001`)*
 - [ ] Phase report is reviewed and accepted.
 
 **Evidence to record:** commands used, versions, test counts, migration output, screenshots/viewports, and relevant ADR IDs.
@@ -379,19 +379,26 @@ Record each unresolved issue below. Add rows as needed.
 
 | ID | Blocker / decision | Impacted phase | Owner | Status | Resolution / ADR |
 |---|---|---:|---|---|---|
-| BL-001 | Choose one auth strategy and confirm Supabase vs separately managed PostgreSQL | 0 | Project owner | Open | ADR-002 |
-| BL-002 | Select isolated worker runtime and job queue mechanism | 0 / 3 | Project owner + technical review | Open | ADR-003 |
-| BL-003 | Finalize and freeze circuit IR v1 semantics | 2 | Project owner + technical review | Open | ADR-004 |
-| BL-004 | Validate Gemini model, quality, cost, limits, and latency | 5 | Project owner | Open | ADR-005 |
-| BL-005 | Choose math renderer and curriculum content format | 0 / 1 | Project owner | Open | ADR-006 |
-| BL-006 | Confirm hosting provider supports worker isolation and network controls | 0 / 8 | Project owner | Open | ADR-007 |
-| BL-007 | Set execution quotas, timeout/resource limits, and retention policy from tests | 3 / 8 | Technical review | Open | ADR-008 |
+| BL-001 | Database platform and authentication strategy | 0 | Project owner | Resolved | ADR-002 Accepted (Neon PostgreSQL + FastAPI JWT auth on 27 Nov 2026) |
+| BL-002 | Select isolated worker runtime and job queue mechanism | 0 / 3 | Project owner + technical review | Open | ADR-001 Accepted; ADR-003 Proposed (isolated worker runtime & queue mechanism); worker interface only in Phase 0; queue details planned for Phase 3 |
+| BL-003 | Finalize and freeze circuit IR v1 semantics | 2 | Project owner + technical review | Open | Minimal contract in Phase 0; full IR finalized in Phase 2 (ADR-004) |
+| BL-004 | Validate Gemini model, quality, cost, limits, and latency | 5 | Project owner | Open | ADR-005 Provisional; validate before Phase 5 |
+| BL-005 | Choose math renderer and curriculum content format | 0 / 1 | Project owner | Resolved | ADR-009 Accepted (KaTeX approved for math rendering on 27 Nov 2026) |
+| BL-006 | Confirm hosting provider supports worker isolation and network controls | 0 / 8 | Project owner | Open | ADR-007 Open |
+| BL-007 | Set execution quotas, timeout/resource limits, and retention policy from tests | 3 / 8 | Technical review | Open | ADR-008 Open (Provisional 16-qubit / 8192-shot limits approved until benchmarked) |
 
 ## 8. Change log
 
 | Date | Version | Change | Updated by |
 |---|---|---|---|
 | 13 Nov 2026 | 1.0 | Initial nine-phase baseline created from the approved V1 scope and architecture plan | Project documentation |
+| 27 Nov 2026 | 1.1 | Architecture decisions approved (ADR-001, ADR-002, ADR-006, ADR-009); Neon PostgreSQL, FastAPI JWT auth, and KaTeX locked; Phase 0 planned but not started | Antigravity |
+| 25 Dec 2026 | 1.2 | Phase 0A (`QUR-P0A-001`) implemented: runnable React 19/Vite/TS/Tailwind v4 frontend, FastAPI backend, Python 3.13 `.venv`, API envelope, health probes, tests, live browser verification; Phase 0 moved to In progress | Antigravity |
+| 25 Dec 2026 | 1.3 | Phase 0B (`QUR-P0B-001`) implemented: canonical semantic tokens, WCAG-checked palette, self-hosted `@fontsource` fonts, Lucide icons, Radix-backed shared UI primitives, layout primitives, dev-only `/__design` reference (excluded from prod), 21 passing frontend tests incl. `axe-core`, 8-viewport QA; Phase 0 remains In progress | Antigravity |
+| 25 Dec 2026 | 1.4 | Phase 0C (`QUR-P0C-001`, `QUR-P0C-002`) implemented & accepted: landing page, responsive nav/drawer, Bloch sphere SLERP fix, learner-facing copy, bounded priority Toast, reduced-motion helpers, Chrome CDP `axe-core` (0 violations incl. color contrast), 39 frontend tests | Antigravity |
+| 25 Dec 2026 | 1.5 | Phase 0D (`QUR-P0D-001`) implemented: Neon dual-URL config (`backend/.env`), `app/db/` async engine (`NullPool`), request-scoped `AsyncSession`, async `SELECT 1` `/health/ready` + HTTP 503 frontend diagnostics, Alembic baseline `20261225_0001`, batched Toast ID fix, SVG favicon, `ADR-004`/`BL-002` doc fixes, 24 backend + 42 frontend tests passing; live Neon verification awaits owner credentials | Antigravity |
+| 26 Dec 2026 | 1.6 | Phase 0E (`QUR-P0E-001`) implemented & verified: Neon URL normalization + Psycopg 3 async driver (`channel_binding=require`, `sslmode=require`), Alembic `20261226_0002` upgraded on dev and test Neon branches, full Argon2id/PyJWT/HttpOnly refresh rotation auth backend + CSRF/rate-limiting, Web Locks + `BroadcastChannel` frontend multi-tab auth, `/auth/login`, `/auth/register`, protected `/workspace`, live multi-tab Chromium E2E verified; Phase 0 marked Ready for review | Antigravity |
+| 26 Dec 2026 | 1.7 | Phase 0F (`QUR-P0F-001`) closure & verification: destructive-migration isolation (`destructive_migration` vs non-destructive `db_integration`), `sslmode=verify-full` + `certifi` trusted CAs, PgBouncer-safe `SET LOCAL statement_timeout` query timeouts, session-aware revocation in `get_current_user`, accessible `User` account menu + `Popover` `aria-label` (0 `axe-core` violations), genuine multi-tab auto-refresh E2E, exact run-ID E2E cleanup, cross-platform runner, `.github/workflows/ci.yml`, 40 offline backend unit + 2 non-destructive Neon integration + 54 frontend Vitest tests; Phase 0 remains Ready for review awaiting owner acceptance | Antigravity |
 
 ## 9. Phase completion report template
 

@@ -1,0 +1,131 @@
+/* Quriosity canonical design tokens — sourced from docs/design.md §3.2–§3.5, §8–§9. */
+
+:root {
+  /* Primitive palette (docs/design.md §3.2) */
+  --q-ink: #04191e;
+  --q-ink-raised: #08262b;
+  --q-ink-soft: #0d3035;
+  --q-cream: #f0f2e8;
+  --q-muted: #adc1be;
+  --q-muted-dim: #78938f;
+  /* Accessible tertiary text alias (passes WCAG AA 4.5:1+ on ink/raised/soft) */
+  --q-muted-dim-aa: #8ea9a5;
+  --q-coral: #fa805b;
+  --q-coral-hover: #ff9473;
+  --q-coral-active: #e46c48;
+  --q-sea-green: #92b4af;
+  --q-rule: rgba(213, 236, 225, 0.2);
+  --q-rule-strong: rgba(213, 236, 225, 0.36);
+  --q-danger: #f07878;
+  --q-success: #8fc6a9;
+  --q-warning: #e7b56a;
+  --q-info: #8cb9d9;
+
+  /* Semantic surface aliases */
+  --q-bg-page: var(--q-ink);
+  --q-surface-raised: var(--q-ink-raised);
+  --q-surface-interactive: var(--q-ink-soft);
+  --q-surface-overlay: #0a2a30;
+  --q-surface-selected: rgba(146, 180, 175, 0.14);
+
+  /* Semantic text aliases */
+  --q-text-primary: var(--q-cream);
+  --q-text-secondary: var(--q-muted);
+  --q-text-tertiary: var(--q-muted-dim-aa);
+  --q-text-disabled: var(--q-muted-dim);
+  --q-text-inverse: var(--q-ink);
+
+  /* Semantic border & focus aliases */
+  --q-border-subtle: var(--q-rule);
+  --q-border-strong: var(--q-rule-strong);
+  --q-border-active: var(--q-coral);
+  --q-focus-ring: var(--q-coral);
+
+  /* Semantic action aliases */
+  --q-action-primary-bg: var(--q-coral);
+  --q-action-primary-hover: var(--q-coral-hover);
+  --q-action-primary-active: var(--q-coral-active);
+  --q-action-primary-fg: var(--q-ink);
+
+  /* Semantic status aliases */
+  --q-status-success: var(--q-success);
+  --q-status-success-bg: rgba(143, 198, 169, 0.11);
+  --q-status-success-border: rgba(143, 198, 169, 0.38);
+
+  --q-status-warning: var(--q-warning);
+  --q-status-warning-bg: rgba(231, 181, 106, 0.11);
+  --q-status-warning-border: rgba(231, 181, 106, 0.38);
+
+  --q-status-danger: var(--q-danger);
+  --q-status-danger-bg: rgba(240, 120, 120, 0.11);
+  --q-status-danger-border: rgba(240, 120, 120, 0.42);
+
+  --q-status-info: var(--q-info);
+  --q-status-info-bg: rgba(140, 185, 217, 0.11);
+  --q-status-info-border: rgba(140, 185, 217, 0.38);
+
+  /* Typography families */
+  --q-font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --q-font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --q-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Responsive typography scale */
+  --q-text-display-xl: clamp(2.5rem, 5.4vw, 4.75rem);
+  --q-text-display: clamp(2rem, 3.8vw, 3.25rem);
+  --q-text-h1: clamp(1.75rem, 2.8vw, 2.5rem);
+  --q-text-h2: clamp(1.375rem, 2vw, 1.875rem);
+  --q-text-h3: clamp(1.125rem, 1.4vw, 1.375rem);
+  --q-text-h4: 1.0625rem;
+  --q-text-intro: clamp(1.0625rem, 1.25vw, 1.25rem);
+  --q-text-body: 0.96875rem;
+  --q-text-body-sm: 0.875rem;
+  --q-text-caption: 0.78125rem;
+  --q-text-eyebrow: 0.6875rem;
+  --q-text-tech: 0.75rem;
+  --q-text-code: 0.875rem;
+
+  /* Spacing scale (docs/design.md §3.4) */
+  --q-space-1: 4px;
+  --q-space-2: 8px;
+  --q-space-3: 12px;
+  --q-space-4: 16px;
+  --q-space-5: 24px;
+  --q-space-6: 32px;
+  --q-space-7: 48px;
+  --q-space-8: 64px;
+  --q-space-section: clamp(40px, 6vw, 88px);
+
+  /* Layout & control sizing */
+  --q-gutter: clamp(16px, 4.2vw, 72px);
+  --q-content-max: 1440px;
+  --q-reading-max: 760px;
+  --q-header-h: 64px;
+  --q-control-h: 40px;
+  --q-control-h-compact: 32px;
+
+  /* Borders & radii */
+  --q-border-w: 1px;
+  --q-radius-small: 3px;
+  --q-radius-panel: 8px;
+
+  /* Elevation (restrained; prefer surface contrast & hairline borders) */
+  --q-shadow-overlay: 0 18px 48px rgba(2, 10, 13, 0.56);
+  --q-shadow-popover: 0 10px 28px rgba(2, 10, 13, 0.44);
+
+  /* Z-index layers */
+  --q-z-header: 20;
+  --q-z-popover: 40;
+  --q-z-tooltip: 50;
+  --q-z-dialog: 60;
+  --q-z-toast: 70;
+
+  /* Motion tokens */
+  --q-duration-instant: 90ms;
+  --q-duration-hover: 160ms;
+  --q-duration-control: 200ms;
+  --q-duration-overlay: 240ms;
+  --q-duration-toast: 220ms;
+  --q-duration-page: 360ms;
+  --q-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --q-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}

@@ -234,8 +234,8 @@ Do not add excluded features because a template or generated starter project mak
 ## 10. Technical Constraints and Architecture Guidance
 
 - Frontend preference: React + TypeScript; Tailwind CSS.
-- Backend preference: Python + FastAPI; PostgreSQL database.
-- Supabase may provide managed PostgreSQL and authentication. Choose one coherent authentication strategy; do not duplicate Supabase Auth with an unnecessary custom identity system.
+- Backend preference: Python + FastAPI; PostgreSQL database hosted on Neon (ADR-002 Accepted).
+- FastAPI-managed authentication using secure password hashing and JWT sessions. Use pooled connections for application queries and direct connections for migrations. Do not introduce Neon Auth or another competing identity system without approval.
 - Quantum stack: Qiskit and Qiskit Aer.
 - AI provider preference: Gemini API, subject to validation of model availability, cost, latency, and limits.
 - Default to a modular monolith. Quantum execution runs behind a separate worker/process boundary for isolation; logical modules do not automatically mean separate microservices.
@@ -305,8 +305,7 @@ A phase is not complete merely because the UI appears to work. Tests must be wri
 ## 15. Open Decisions for SRS and Architecture
 
 These decisions are intentionally not silently locked by this PRD. The architecture phase must evaluate and record them:
-- Confirm Supabase Auth versus custom authentication; avoid competing identity systems.
-- Confirm Supabase-hosted PostgreSQL versus separately managed PostgreSQL.
+- Database and authentication strategy resolved: PostgreSQL on Neon + FastAPI JWT auth (ADR-002 Accepted 27 Nov 2026). Avoid competing identity systems.
 - Define canonical circuit schema and versioning/migration strategy.
 - Define supported Qiskit-to-canonical-IR subset and unsupported-code behaviour.
 - Choose execution worker mechanism and sandbox/container isolation model.

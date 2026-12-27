@@ -10,11 +10,14 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.mypy_cache/
+.ruff_cache/
 
 # Node
 node_modules/
 dist/
 build/
+*.tsbuildinfo
 
 # IDE and operating system
 .vscode/
@@ -30,7 +33,10 @@ temp/
 # Testing
 .pytest_cache/
 .coverage
+coverage/
 htmlcov/
+playwright-report/
+test-results/
 
 # Local databases
 *.db

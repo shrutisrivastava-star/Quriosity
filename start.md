@@ -125,9 +125,11 @@ The initial architecture recommendation is a **modular monolith with a separatel
 
 ### Data and authentication
 
-- PostgreSQL is the relational data foundation.
-- Supabase is the preferred hosted Postgres/auth candidate, subject to the approved architecture decision.
-- Use one authentication authority. Do not combine Supabase Auth with a second unrelated custom auth system.
+- PostgreSQL hosted on Neon is the relational data foundation (ADR-002 Accepted).
+- SQLAlchemy 2 with async database access (`psycopg` / Psycopg 3 async) and Alembic for migrations.
+- FastAPI-managed authentication using Argon2id password hashing, single-use rotating refresh tokens, and session-aware HS256 JWT access tokens (`sid` validated against `auth_sessions`).
+- Neon connection architecture: pooled connection (`DATABASE_URL`) for application queries; direct connection (`DATABASE_URL_DIRECT`) for Alembic migrations.
+- Use one authentication authority. Do not introduce Neon Auth or another competing custom identity system without approval.
 
 ### Deployment
 

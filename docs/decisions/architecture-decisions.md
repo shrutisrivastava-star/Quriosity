@@ -28,22 +28,22 @@ An ADR prevents the implementation agent from silently turning a provisional rec
 
 | ADR | Topic | Current status | Current direction |
 |---|---|---|---|
-| ADR-001 | Application architecture and deployment boundaries | Proposed | Modular monolith plus a separate isolated execution worker |
-| ADR-002 | Database platform and authentication strategy | Open | PostgreSQL; evaluate Supabase; choose one identity system |
-| ADR-003 | Execution worker and job coordination | Proposed | Separate restricted worker; choose queue based on deployment and operational needs |
-| ADR-004 | Canonical circuit representation | Open | Versioned framework-independent IR shared across editor, code conversion, simulator and AI |
+| ADR-001 | Application architecture and deployment boundaries | Accepted | Modular monolith plus a separate isolated execution worker (approved 27 Nov 2026) |
+| ADR-002 | Database platform and authentication strategy | Accepted | PostgreSQL on Neon; SQLAlchemy 2 async; Alembic; FastAPI password hashing & JWT sessions (approved 27 Nov 2026) |
+| ADR-003 | Execution worker and job coordination | Proposed | Separate restricted worker; worker interface only in Phase 0; no ordinary subprocess execution for untrusted code |
+| ADR-004 | Canonical circuit representation | Open | Versioned framework-independent IR; minimal initial contract; finalize in Phase 2 |
 | ADR-005 | AI provider and model | Provisional | Gemini through a server-side adapter; validate quality, latency, cost and limits |
-| ADR-006 | Frontend stack and state boundaries | Proposed | React + TypeScript + Tailwind; feature-oriented frontend modules |
-| ADR-007 | Hosting and secrets management | Open | Dockerized API/worker and secure frontend hosting; provider must support worker restrictions |
-| ADR-008 | Execution quotas, timeouts and retention | Open | Set measured limits and explicit retention policy before public code execution |
-| ADR-009 | Curriculum content format and math rendering | Open | Stable content IDs, version-controlled lessons, choose one math renderer |
+| ADR-006 | Frontend stack and state boundaries | Accepted | React + TypeScript + Tailwind; feature-oriented frontend modules; PELAGIC-inspired design (approved 27 Nov 2026) |
+| ADR-007 | Hosting and secrets management | Open | Dockerized API/worker, pooled and direct Neon connections, secrets exclusively in backend env vars |
+| ADR-008 | Execution quotas, timeouts and retention | Open | Provisional limits (16 qubits, 8192 shots) until benchmarked; measured retention policy |
+| ADR-009 | Curriculum content format and math rendering | Accepted | KaTeX mathematical rendering; stable content IDs, version-controlled lessons (approved 27 Nov 2026) |
 
 ---
 
 ## ADR-001 — Modular monolith with isolated execution worker
 
-**Status:** Proposed  
-**Date:** 13 November 2026  
+**Status:** Accepted  
+**Date:** 27 November 2026 (Updated; initially proposed 13 November 2026)  
 **Decision owners:** Project owner and technical reviewer  
 **Related documents:** `architecture-implementation-plan.md`, `srs.md`, `prd-agentic.md`
 
@@ -55,14 +55,14 @@ Learner code and quantum simulation jobs also need a stronger isolation boundary
 
 ### Decision / recommendation
 
-Use a **modular monolith** for the application backend, with logical modules separated through packages and explicit interfaces. Deploy a **separate restricted worker process/container** for simulation and permitted learner-code jobs.
+Use a **modular monolith** for the application backend, with logical modules separated through packages and explicit interfaces. Deploy a **separate restricted worker process/container** for simulation and permitted learner-code jobs. Avoid premature microservices.
 
 Initial operational units:
 
 - React/TypeScript frontend;
 - one FastAPI application;
 - one isolated worker runtime;
-- PostgreSQL database;
+- PostgreSQL database (Neon);
 - external AI provider accessed only by the backend.
 
 Logical modules are not automatically separate deployables. Do not create a microservice for each feature area in V1.
@@ -87,60 +87,67 @@ Logical modules are not automatically separate deployables. Do not create a micr
 
 ### Approval
 
-Project owner approval required before treating this as the frozen deployment baseline.
+**Accepted** — Approved by project owner on 27 November 2026 as the frozen architectural baseline.
 
 ---
 
 ## ADR-002 — PostgreSQL platform and authentication strategy
 
-**Status:** Open  
-**Date:** 13 November 2026  
+**Status:** Accepted  
+**Date:** 27 November 2026 (Updated; initially open 13 November 2026)  
 **Decision owners:** Project owner  
 **Related documents:** `srs.md`, `architecture-implementation-plan.md`
 
 ### Context
 
-Quriosity requires persistent users, lesson completion, saved circuits, saved code experiments, execution metadata, and AI conversations. The architecture plan recommends PostgreSQL and identifies Supabase as a possible managed PostgreSQL and authentication platform.
+Quriosity requires persistent users, lesson completion, saved circuits, saved code experiments, execution metadata, and AI conversations. The architecture requires a reliable managed PostgreSQL platform, clear database connection handling, and a unified authentication architecture that does not fragment into competing identity systems.
 
-A key constraint is avoiding two competing authentication systems. If Supabase Auth is selected, the application should verify its tokens and map the provider identity to the application user. It should not also create an unrelated custom password/session system without a documented need.
+### Decision / recommendation
 
-### Options
+1. **Database Platform:** Use **PostgreSQL hosted on Neon** as the system of record.
+2. **Access Layer & Driver:** Use **SQLAlchemy 2.x with async database access** using the **`psycopg` (Psycopg 3)** PostgreSQL async driver (`postgresql+psycopg`). *(Updated 26 Dec 2026 in Phases 0E–0F: `asyncpg 0.32.0` cannot honor `channel_binding=require` / `SCRAM-SHA-256-PLUS` required by Neon connection strings; `psycopg 3` via `libpq` enforces `sslmode=verify-full` with trusted root CAs (`certifi`) and `channel_binding=require` natively while preserving `NullPool`, prepared-statement disabling via `prepare_threshold=None` for PgBouncer transaction poolers, and bounded transaction statement timeouts via `SET LOCAL statement_timeout`.)*
+3. **Database Migrations:** Use **Alembic** for schema migrations.
+4. **Authentication Architecture:** Use **FastAPI-managed authentication** with Argon2id password hashing, single-use rotating refresh tokens persisted via SHA-256 digests in `refresh_tokens`, and signed HS256 JWT access tokens whose `sid` claim is verified against `auth_sessions` in the same single PostgreSQL query as active-user loading (`get_current_user`) so logout and session-family revocation invalidate protected access immediately without Redis.
+5. **Single Identity System:** Local development and production authentication must follow one clearly documented security architecture. Do not introduce Neon Auth or another competing authentication system without approval. Keep the application fully portable to standard PostgreSQL providers.
+6. **Neon Connection Architecture:**
+   - **Pooled Neon Connection (`DATABASE_URL`):** Use a pooled Neon connection (PgBouncer pooler endpoint, e.g., `ep-...-pooler.region.neon.tech`) for application HTTP traffic to efficiently manage concurrent queries and ephemeral serverless connections.
+   - **Direct Neon Connection (`DATABASE_URL_DIRECT`):** Use a direct, unpooled Neon connection (e.g., `ep-....region.neon.tech`) for Alembic migrations, because transactional DDL migrations, schema changes, and migration locking require direct connections unsupported by transaction-mode poolers.
+7. **Secrets Management:** Keep database and JWT credentials exclusively in backend environment variables (`DATABASE_URL`, `DATABASE_URL_DIRECT`, `JWT_SECRET_KEY`, etc.). Never expose database credentials in frontend code, client bundles, or commit them to GitHub.
 
-| Option | Advantages | Trade-offs / checks |
-|---|---|---|
-| Supabase Postgres + Supabase Auth | Managed database and identity in one provider; integrated tooling | Confirm authorization model, server-side token verification, deployment region, cost/limits, backups, and worker connectivity |
-| Managed PostgreSQL + separate managed identity provider | More flexibility in selecting identity and data services | More configuration and integration work; need clear identity mapping |
-| Self-managed PostgreSQL + custom authentication | Full control | Higher operational and security burden; password, session, recovery, and abuse handling must be built correctly |
+### Alternatives considered
 
-### Current direction
+1. **Supabase (PostgreSQL + Supabase Auth):** Rejected. Introduces third-party client dependency and competes with native FastAPI auth models.
+2. **Neon Auth / Third-party identity SaaS:** Rejected for V1. Increases operational dependency; FastAPI-managed JWTs ensure full portability, straightforward offline testing, and seamless migration capability.
+3. **Unpooled single connection for all traffic:** Inadequate for serverless PostgreSQL; risks connection exhaustion under concurrent web requests.
 
-PostgreSQL remains the recommended system of record. Supabase is a candidate, not a finalized choice. Select one identity strategy and one authoritative application user mapping before implementing protected features.
+### Consequences
 
-### Decision criteria
+**Positive:**
+- Managed serverless PostgreSQL with branchable environments and built-in PgBouncer pooling via Neon.
+- Clean separation between transactional web traffic (pooled) and migration DDL (direct).
+- Self-contained, portable authentication system managed within FastAPI; easy to test offline and in CI without third-party vendor network dependencies.
+- Zero credential exposure to frontend or version control.
 
-- secure token validation from FastAPI;
-- row/resource ownership enforcement;
-- migration and backup capability;
-- cost at expected prototype and demo scale;
-- connection management for API and worker;
-- environment/secrets management;
-- local development and testability;
-- account deletion and data export requirements.
+**Trade-offs:**
+- Backend must maintain secure password hashing, token expiration, refresh rotation, and revocation policies.
+- Two distinct database URLs must be maintained in backend configuration (`DATABASE_URL` and `DATABASE_URL_DIRECT`).
 
-### Consequences / unresolved items
+### Validation required
 
-Implementation of auth-dependent persistence should not proceed with competing providers or duplicated identity models. Record the chosen auth provider, token verification flow, ownership strategy, database hosting, backup behavior, and local-development setup once selected.
+- Verify async connection and healthcheck against Neon pooled endpoint using `psycopg` (Psycopg 3) with `sslmode=require` and `channel_binding=require`.
+- Run baseline Alembic migrations against Neon direct endpoint.
+- Unit and integration tests for user registration, login, password hashing, and JWT verification.
 
 ### Approval
 
-Open — project owner decision required.
+**Accepted** — Approved by project owner on 27 November 2026.
 
 ---
 
 ## ADR-003 — Quantum execution worker and job coordination
 
 **Status:** Proposed  
-**Date:** 13 November 2026  
+**Date:** 27 November 2026 (Updated; initially proposed 13 November 2026)  
 **Decision owners:** Project owner and technical reviewer  
 **Related documents:** `srs.md`, `architecture-implementation-plan.md`, `phase-tracker.md`
 
@@ -151,6 +158,11 @@ Simulation and Code Lab execution may be CPU/memory-intensive and may execute le
 ### Decision / recommendation
 
 Run execution in a separate worker process/container. The public API should validate and authorize a request, create a job record, enqueue or persist the job, and expose a status/result endpoint. The worker receives a minimal validated payload, executes within strict limits, and returns a normalized result.
+
+**Strict Technical Constraints (Approved 27 November 2026):**
+- **Never execute arbitrary untrusted student Python using an ordinary subprocess.**
+- **Phase 0 may establish the worker interface, but must not expose an insecure execution service.**
+- The worker runtime boundary remains isolated from the main FastAPI process.
 
 The worker must have:
 
@@ -184,14 +196,14 @@ Separate worker is a required architectural boundary. The concrete queue technol
 
 ### Approval
 
-Worker boundary is a proposed baseline; queue mechanism requires a recorded implementation choice before Phase 3.
+Worker boundary is an accepted requirement; queue implementation choice is planned for Phase 3.
 
 ---
 
 ## ADR-004 — Canonical, versioned circuit intermediate representation
 
 **Status:** Open  
-**Date:** 13 November 2026  
+**Date:** 27 November 2026 (Updated; initially open 13 November 2026)  
 **Decision owners:** Project owner and technical reviewer  
 **Related documents:** `architecture-implementation-plan.md`, `prd-agentic.md`, `srs.md`
 
@@ -202,6 +214,10 @@ Learners can enter circuits through the visual editor or supported Qiskit code. 
 ### Decision / recommendation
 
 Adopt one **framework-independent, versioned JSON circuit IR** as the internal domain contract. The visual editor, supported code-to-circuit converter, validator, simulator translator, serializer, visualizer, and AI context builder must use this shared representation or explicit adapters to it.
+
+**Phase Guidance (Approved 27 November 2026):**
+- Keep the initial frontend/backend shared contract minimal in Phase 0.
+- Finalize the complete canonical Quantum Circuit IR in Phase 2 before Circuit Studio implementation.
 
 The IR must define, at minimum:
 
@@ -306,8 +322,8 @@ Provisional — confirm provider/model after evaluation and owner review.
 
 ## ADR-006 — Frontend framework, feature structure, and state boundaries
 
-**Status:** Proposed  
-**Date:** 13 November 2026  
+**Status:** Accepted  
+**Date:** 27 November 2026 (Updated; initially proposed 13 November 2026)  
 **Decision owners:** Project owner and technical reviewer  
 **Related documents:** `design.md`, `architecture-implementation-plan.md`, `start.md`
 
@@ -318,6 +334,8 @@ Quriosity has several interactive frontend areas: curriculum navigation, circuit
 ### Decision / recommendation
 
 Use React + TypeScript with Tailwind CSS, organized by feature modules and a shared design-system layer. Separate domain state from visual components. Keep the canonical circuit type and API contracts in a shared typed contract/domain package where feasible.
+
+Follow the approved PELAGIC-inspired design direction defined in `design.md` (editorial typography, ink/cream/coral/sea-green palette, scientific instrumentation styling).
 
 Recommended feature areas:
 
@@ -349,14 +367,14 @@ The frontend architecture should match `design.md`; it should not copy the visua
 
 ### Approval
 
-Proposed — confirm during Phase 0 before scaffolding is treated as final.
+**Accepted** — Approved by project owner on 27 November 2026.
 
 ---
 
 ## ADR-007 — Hosting topology and secret management
 
 **Status:** Open  
-**Date:** 13 November 2026  
+**Date:** 27 November 2026 (Updated; initially open 13 November 2026)  
 **Decision owners:** Project owner  
 **Related documents:** `architecture-implementation-plan.md`, `srs.md`
 
@@ -369,20 +387,20 @@ The frontend, API, database, AI provider, and execution worker have different se
 Prefer a deployment topology with:
 
 - frontend served over HTTPS;
-- FastAPI API deployment with private database connectivity;
+- FastAPI API deployment with private/pooled database connectivity;
 - execution worker isolated from public inbound traffic;
-- managed PostgreSQL or Supabase database with backups;
-- provider secrets stored in server-side environment/secret manager;
+- managed PostgreSQL database on Neon with backups and connection pooling;
+- provider secrets stored exclusively in server-side environment/secret manager;
 - internal, authenticated API-to-worker job coordination.
 
-The exact hosting provider is not selected.
+The exact hosting provider for API and worker is not selected.
 
 ### Required provider capabilities
 
 - worker containers/processes with CPU and memory limits;
 - outbound network denial or strict egress policy for untrusted jobs;
 - private service-to-service communication;
-- persistent PostgreSQL connectivity;
+- persistent PostgreSQL connectivity to Neon (pooled for web, direct for migrations);
 - secret management and environment separation;
 - logs/metrics without leaking user code or secrets;
 - adequate availability and cost for demo workloads.
@@ -406,7 +424,7 @@ Open — select after deployment capability and cost review.
 ## ADR-008 — Execution quotas, timeouts, and data retention
 
 **Status:** Open  
-**Date:** 13 November 2026  
+**Date:** 27 November 2026 (Updated; initially open 13 November 2026)  
 **Decision owners:** Project owner and technical reviewer  
 **Related documents:** `srs.md`, `architecture-implementation-plan.md`, `phase-tracker.md`
 
@@ -418,8 +436,8 @@ Public or authenticated access to quantum simulation and learner-code execution 
 
 Define server-side limits before public Code Lab execution is enabled. At minimum, define:
 
-- maximum qubit count by simulation mode;
-- maximum shots;
+- maximum qubit count by simulation mode (provisional limit: 16 qubits until benchmarked);
+- maximum shots (provisional limit: 8192 shots until benchmarked);
 - worker CPU/memory/wall time/process limits;
 - per-user concurrency and rate limits;
 - maximum source and output size;
@@ -428,6 +446,9 @@ Define server-side limits before public Code Lab execution is enabled. At minimu
 - AI conversation retention;
 - saved artifact deletion behavior;
 - account deletion and data export expectations.
+
+**Provisional Limits (Approved 27 November 2026):**
+- Treat 16-qubit and 8192-shot limits as strictly provisional until benchmarked on target worker infrastructure.
 
 ### Decision method
 
@@ -449,8 +470,8 @@ Open — finalize before public code-execution release.
 
 ## ADR-009 — Curriculum content format and mathematical notation
 
-**Status:** Open  
-**Date:** 13 November 2026  
+**Status:** Accepted  
+**Date:** 27 November 2026 (Updated; initially open 13 November 2026)  
 **Decision owners:** Project owner and curriculum reviewer  
 **Related documents:** `design.md`, `prd-publication.md`, `srs.md`
 
@@ -460,15 +481,17 @@ The Learning Academy needs stable course/section/lesson identifiers, mathematica
 
 ### Decision / recommendation
 
-Maintain curriculum content in a version-controlled, structured format with stable IDs independent of display titles. Course completion should be derived from lessons explicitly marked as required for the published curriculum version. Choose one math renderer (KaTeX or MathJax) and standardize authoring conventions.
+1. **Mathematical Notation:** Use **KaTeX** for mathematical rendering. KaTeX provides synchronous sub-millisecond rendering, small bundle footprint (~200KB vs ~2MB for MathJax), and excellent support for quantum bra-ket notation ($\langle\psi|$, $|\phi\rangle$, $\otimes$, $\sqrt{2}$).
+2. **Content Format:** Maintain curriculum content in a version-controlled, structured format with stable IDs independent of display titles. Course completion should be derived from lessons explicitly marked as required for the published curriculum version.
 
 For an initial implementation, structured Markdown/MDX or typed content records are candidates. The final format should support safe content rendering, code examples, equations, diagrams, and interactive-demo references without executing arbitrary content.
 
 ### Alternatives considered
 
+- **KaTeX:** Selected for speed, light bundle, and strong LaTeX/bra-ket support.
+- **MathJax:** Rejected due to heavy script footprint and asynchronous layout shifts.
 - Database-authored rich text: flexible but requires a robust authoring workflow and sanitization.
 - Markdown/MDX in source control: reviewable and easy to version, but content deployment follows application/content release.
-- JSON/typed lesson records: explicit and structured, but verbose for rich learning content.
 
 ### Validation required
 
@@ -479,7 +502,7 @@ For an initial implementation, structured Markdown/MDX or typed content records 
 
 ### Approval
 
-Open — choose during Phase 1 design, before large-scale content entry.
+**Accepted** — KaTeX approved by project owner on 27 November 2026.
 
 ---
 

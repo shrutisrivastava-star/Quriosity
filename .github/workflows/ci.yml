@@ -1,0 +1,218 @@
+name: Quriosity CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-quality:
+    name: Frontend Quality & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npm run typecheck
+
+      - name: ESLint check
+        run: npm run lint
+
+      - name: Prettier format check
+        run: npm run format:check
+
+      - name: Run Vitest unit and component suite
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Production dependency security audit
+        run: npm audit --omit=dev
+
+  backend-quality:
+    name: Backend Quality & Isolated Unit Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+
+      - name: Ruff lint check
+        run: ruff check .
+
+      - name: Ruff format check
+        run: ruff format --check .
+
+      - name: MyPy strict type check
+        run: mypy app
+
+      - name: Run unit tests (DATABASE_REQUIRED=false)
+        env:
+          DATABASE_REQUIRED: 'false'
+        run: pytest -v
+
+      - name: Run unit tests (DATABASE_REQUIRED=true)
+        env:
+          DATABASE_REQUIRED: 'true'
+        run: pytest -v
+
+  postgres-integration:
+    name: Ephemeral PostgreSQL Migrations & Auth Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: quriosity_ci
+          POSTGRES_PASSWORD: ci_ephemeral_password
+          POSTGRES_DB: quriosity_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      DATABASE_REQUIRED: 'true'
+      DATABASE_URL: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_ci
+      DATABASE_URL_DIRECT: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_ci
+      DISPOSABLE_MIGRATION_DATABASE_URL: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_mig_ci
+      QURIOSITY_ALLOW_DESTRUCTIVE_MIGRATION_TESTS: 'true'
+      JWT_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      COOKIE_SECURE: 'false'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+
+      - name: Create isolated disposable migration database and test database
+        run: python -c "import psycopg; conn=psycopg.connect('postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_ci', autocommit=True); conn.execute('CREATE DATABASE quriosity_mig_ci'); conn.execute('CREATE DATABASE quriosity_test_ci'); conn.close()"
+
+      - name: Verify single Alembic head and run forward upgrade
+        run: |
+          alembic heads
+          alembic upgrade head
+
+      - name: Run destructive migration round-trip strictly on disposable CI DB
+        run: pytest -v -m destructive_migration
+
+      - name: Upgrade ephemeral test database and run integration + concurrency suite
+        env:
+          TEST_DATABASE_URL: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_test_ci
+          TEST_DATABASE_URL_DIRECT: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_test_ci
+        run: |
+          alembic -x use_test_db=true upgrade head
+          pytest -v -m db_integration
+
+  browser-e2e:
+    name: Multi-Tab Chromium E2E & Production Preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [frontend-quality, backend-quality]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: quriosity_ci
+          POSTGRES_PASSWORD: ci_ephemeral_password
+          POSTGRES_DB: quriosity_e2e_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      APP_ENV: test
+      DATABASE_REQUIRED: 'true'
+      TEST_DATABASE_URL: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_e2e_ci
+      TEST_DATABASE_URL_DIRECT: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_e2e_ci
+      JWT_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      COOKIE_SECURE: 'false'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install backend and frontend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
+          cd frontend && npm ci && npx playwright-core install chromium
+
+      - name: Apply Alembic migrations on ephemeral E2E database
+        working-directory: backend
+        run: alembic -x use_test_db=true upgrade head
+
+      - name: Build frontend for production preview check
+        working-directory: frontend
+        run: npm run build
+
+      - name: Run full Chromium multi-tab E2E verification
+        run: python scripts/run_p0e_browser_e2e.py

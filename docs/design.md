@@ -879,9 +879,9 @@ Rules:
 
 ## 7.6 Authentication boundary
 
-The product must use one clear authentication authority. Supabase Auth is the preferred candidate because the proposed data platform is Supabase/PostgreSQL, but the final selection must be confirmed in the architecture decision record.
+The product uses one clear authentication authority: FastAPI-managed authentication with secure password hashing and JWT sessions backed by Neon PostgreSQL (ADR-002 Accepted).
 
-Do not implement Supabase Auth and a separate custom JWT/password system in parallel. The frontend should consume a normalized user/session interface so that auth-provider changes do not leak through every page.
+Do not implement competing authentication systems in parallel. The frontend consumes a normalized user/session interface so that authentication handling is clean and consistent across all views.
 
 ## 7.7 Circuit-domain boundary
 
@@ -1115,7 +1115,7 @@ A page is not accepted merely because it renders without an exception. It must a
 
 The following decisions must be finalized in the architecture decision record or implementation plan. Antigravity must not silently invent answers if the decision changes architecture or product behavior.
 
-1. Final authentication authority: preferred candidate is Supabase Auth; exactly one auth authority must be used.
+1. Final authentication authority: FastAPI-managed authentication with password hashing and JWT sessions backed by Neon PostgreSQL (ADR-002 Accepted). Exactly one auth authority is used.
 2. Final data-fetching/cache library and conventions.
 3. Whether the circuit canvas uses SVG, Canvas, or a specialized library. Prefer SVG/custom React components initially unless requirements prove otherwise.
 4. Exact supported mobile editing behavior for complex multi-qubit circuits.
