@@ -1,12 +1,24 @@
-"""SQLAlchemy ORM models for Quriosity users, auth session families, and refresh tokens."""
+"""SQLAlchemy ORM models for Quriosity users, auth sessions, curriculum, and progress."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -174,4 +186,333 @@ class RefreshToken(Base):
 
     __table_args__ = (
         Index("ix_refresh_tokens_family_lookup", "session_id", "is_revoked", "is_used"),
+    )
+
+
+class CurriculumVersion(Base):
+    """Published version record for version-controlled Learning Academy curriculum."""
+
+    __tablename__ = "curriculum_versions"
+
+    version: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class Course(Base):
+    """Top-level Learning Academy course with stable identifier independent of title/slug."""
+
+    __tablename__ = "courses"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    subtitle: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(32), nullable=False)
+    topics: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+    prerequisites: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+    learning_outcomes: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+    estimated_minutes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=60,
+        server_default="60",
+    )
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_published: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    is_retired: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    curriculum_version: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("curriculum_versions.version", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    sections: Mapped[list[Section]] = relationship(
+        back_populates="course",
+        cascade="all, delete-orphan",
+        order_by="Section.sort_order",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "difficulty IN ('beginner', 'intermediate', 'advanced')",
+            name="courses_difficulty_valid",
+        ),
+        CheckConstraint("estimated_minutes >= 0", name="courses_estimated_minutes_nonneg"),
+        CheckConstraint("sort_order >= 0", name="courses_sort_order_nonneg"),
+        Index("ix_courses_published_order", "is_published", "is_retired", "sort_order"),
+    )
+
+
+class Section(Base):
+    """Ordered chapter/section within a Learning Academy course."""
+
+    __tablename__ = "sections"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    course_id: Mapped[str] = mapped_column(
+        String(100),
+        ForeignKey("courses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    slug: Mapped[str] = mapped_column(String(120), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_published: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    course: Mapped[Course] = relationship(back_populates="sections")
+    lessons: Mapped[list[Lesson]] = relationship(
+        back_populates="section",
+        cascade="all, delete-orphan",
+        order_by="Lesson.sort_order",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("course_id", "slug", name="uq_sections_course_id_slug"),
+        CheckConstraint("sort_order >= 0", name="sections_sort_order_nonneg"),
+        Index("ix_sections_course_order", "course_id", "sort_order"),
+    )
+
+
+class Lesson(Base):
+    """Structured Learning Academy lesson with stable ID and validated content blocks."""
+
+    __tablename__ = "lessons"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    course_id: Mapped[str] = mapped_column(
+        String(100),
+        ForeignKey("courses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    section_id: Mapped[str] = mapped_column(
+        String(100),
+        ForeignKey("sections.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    slug: Mapped[str] = mapped_column(String(120), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(32), nullable=False)
+    estimated_minutes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=15,
+        server_default="15",
+    )
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_required: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
+    )
+    is_published: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    is_retired: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    is_public: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
+    )
+    topics: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+    prerequisites: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+    learning_objectives: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+    sources: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+    content_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_blocks: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+    has_interactive_demo: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    curriculum_version: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("curriculum_versions.version", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    section: Mapped[Section] = relationship(back_populates="lessons")
+
+    __table_args__ = (
+        UniqueConstraint("course_id", "slug", name="uq_lessons_course_id_slug"),
+        CheckConstraint(
+            "difficulty IN ('beginner', 'intermediate', 'advanced')",
+            name="lessons_difficulty_valid",
+        ),
+        CheckConstraint("estimated_minutes > 0", name="lessons_estimated_minutes_pos"),
+        CheckConstraint("sort_order >= 0", name="lessons_sort_order_nonneg"),
+        Index(
+            "ix_lessons_course_active_order",
+            "course_id",
+            "is_published",
+            "is_retired",
+            "sort_order",
+        ),
+    )
+
+
+class LessonCompletion(Base):
+    """Per-user explicit lesson completion keyed by stable lesson identifier."""
+
+    __tablename__ = "lesson_completions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    lesson_id: Mapped[str] = mapped_column(
+        String(100),
+        ForeignKey("lessons.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    curriculum_version: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("curriculum_versions.version", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "lesson_id", name="uq_lesson_completions_user_lesson"),
+        Index("ix_lesson_completions_user_completed", "user_id", "completed_at"),
     )
