@@ -91,6 +91,36 @@ describe('Public landing experience, shell navigation, and V1 route boundaries',
   });
 
   it('opens mobile navigation drawer, navigates, dismisses on Escape, and restores focus', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/session-token')) {
+        return new Response(
+          JSON.stringify({
+            data: null,
+            meta: { request_id: 'req-guest', timestamp: '2026-12-26T00:00:00Z' },
+            error: { code: 'AUTH_COOKIE_MISSING', message: 'No session.' },
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/courses')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              courses: [],
+              curriculum_version: '1.0.0',
+              total_courses: 0,
+              total_lessons: 0,
+              total_required_lessons: 0,
+            },
+            meta: { request_id: 'req-courses', timestamp: '2026-12-26T00:00:00Z' },
+            error: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
     const user = userEvent.setup();
     renderAt('/', false);
 

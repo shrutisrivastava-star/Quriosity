@@ -83,6 +83,9 @@ jobs:
       - name: MyPy strict type check
         run: mypy app
 
+      - name: Validate curriculum content and safe LaTeX
+        run: python -m app.cli.sync_curriculum --validate-only
+
       - name: Run unit tests (DATABASE_REQUIRED=false)
         env:
           DATABASE_REQUIRED: 'false'
@@ -154,6 +157,8 @@ jobs:
           TEST_DATABASE_URL_DIRECT: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_test_ci
         run: |
           alembic -x use_test_db=true upgrade head
+          python -m app.cli.sync_curriculum --use-test-db
+          python -m app.cli.sync_curriculum --use-test-db
           pytest -v -m db_integration
 
   browser-e2e:
@@ -206,9 +211,11 @@ jobs:
           pip install -r backend/requirements-dev.txt
           cd frontend && npm ci && npx playwright-core install chromium
 
-      - name: Apply Alembic migrations on ephemeral E2E database
+      - name: Apply Alembic migrations and sync curriculum on ephemeral E2E database
         working-directory: backend
-        run: alembic -x use_test_db=true upgrade head
+        run: |
+          alembic -x use_test_db=true upgrade head
+          python -m app.cli.sync_curriculum --use-test-db
 
       - name: Build frontend for production preview check
         working-directory: frontend
