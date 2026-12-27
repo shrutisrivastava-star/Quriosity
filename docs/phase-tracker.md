@@ -51,15 +51,14 @@ Deliver a responsive quantum learning and experimentation platform that supports
 | Deferred | Explicitly moved out of V1 scope with owner approval |
 
 **Baseline status for every phase:** Not started.  
-**Current phase:** Phase 0 — Foundation and design system.  
-This is a planning baseline; it does not claim that repository setup or implementation has already occurred.
+**Current phase:** Phase 1 — Learning Academy (`QUR-P1-001` — Ready for review).  
 
 ## 4. Phase overview
 
 | Phase | Name | Main outcome | Baseline status | Exit gate |
 |---:|---|---|---|---|
 | 0 | Foundation and design system | Running application foundation, navigation, auth/data direction, design system, tests | Ready for review | Frontend/API run locally; migrations/configuration work; baseline tests pass |
-| 1 | Learning Academy | Public curriculum, lesson viewer, notation, demonstrations, persisted completion | Not started | Lessons render; lesson completion persists; course/lesson totals are correct |
+| 1 | Learning Academy | Public curriculum, lesson viewer, notation, demonstrations, persisted completion | Ready for review | Lessons render; lesson completion persists; course/lesson totals are correct |
 | 2 | Quantum Circuit Studio | Canonical circuit model, visual editor, gate library, validation, saved circuits | Not started | Learner builds, validates, saves, reopens, and edits a circuit |
 | 3 | Simulation Engine and Code Lab | Qiskit Aer, Code Lab, isolated workers, supported conversions | Not started | Supported circuit/code executes for real; isolation and result tests pass |
 | 4 | Visualization Lab | Statevector, Bloch sphere, probabilities, histograms, stepwise views | Not started | Visualizations match mathematical expectations and known-answer tests |
@@ -109,29 +108,29 @@ This is a planning baseline; it does not claim that repository setup or implemen
 
 **In scope**
 
-- [ ] Define stable course, section, and lesson identifiers.
-- [ ] Implement curriculum content structure and publication status.
-- [ ] Add beginner, intermediate, and advanced course/lesson content outline.
-- [ ] Implement course catalogue and course overview pages.
-- [ ] Implement lesson viewer and previous/next navigation.
-- [ ] Select and integrate one mathematical notation renderer (KaTeX or MathJax); record choice.
-- [ ] Add worked examples and selected interactive concept demonstrations.
-- [ ] Support public reading of designated lessons.
-- [ ] Add authenticated lesson completion action and persistence.
-- [ ] Derive course completion from required lesson completion.
-- [ ] Test lesson/course totals and behavior when curriculum content changes.
+- [x] Define stable course, section, and lesson identifiers. *(Evidence: `curriculum/manifest.json`, `backend/app/db/models.py`, `20261227_0003_curriculum_and_progress.py`)*
+- [x] Implement curriculum content structure and publication status. *(Evidence: `backend/app/schemas/curriculum_content.py`, `backend/app/services/curriculum_sync.py`, `backend/app/cli/sync_curriculum.py`, `docs/curriculum-authoring.md`)*
+- [x] Add beginner, intermediate, and advanced course/lesson content outline. *(Evidence: 3 courses, 6 sections, 16 lessons under `curriculum/courses/`)*
+- [x] Implement course catalogue and course overview pages. *(Evidence: `CourseCataloguePage.tsx`, `CourseOverviewPage.tsx`, `/learn`, `/learn/:courseSlug`)*
+- [x] Implement lesson viewer and previous/next navigation. *(Evidence: `LessonReaderPage.tsx`, `/learn/:courseSlug/:lessonSlug`)*
+- [x] Select and integrate one mathematical notation renderer (KaTeX or MathJax); record choice. *(Evidence: `ADR-009 Accepted` KaTeX; `MathText.tsx` lazy-loaded with `trust: false` and safe invalid-expression fallback)*
+- [x] Add worked examples and selected interactive concept demonstrations. *(Evidence: `SuperpositionMeasurementDemo.tsx`, `SingleQubitGateExplorerDemo.tsx`, `EntanglementCorrelationDemo.tsx`, 10 accessible SVG diagrams)*
+- [x] Support public reading of designated lessons. *(Evidence: `GET /api/v1/courses`, `/courses/{id}`, `/lessons/{id}` public; sign-in return URL on completion CTA)*
+- [x] Add authenticated lesson completion action and persistence. *(Evidence: `PUT /api/v1/lessons/{id}/completion` with PostgreSQL `ON CONFLICT DO NOTHING`)*
+- [x] Derive course completion from required lesson completion. *(Evidence: `learning_service.py`, `zero_required_course_rule`, optional/retired/new-required tests)*
+- [x] Test lesson/course totals and behavior when curriculum content changes. *(Evidence: `test_learning_unit.py`, `test_learning_integration.py`, `learningAcademy.test.tsx`, `quantumDemoMath.test.ts`)*
 
 **Exit criteria**
 
-- [ ] Public visitors can open designated courses and lessons.
-- [ ] Mathematical notation renders correctly in supported browsers.
-- [ ] Authenticated learners can mark lessons complete.
-- [ ] Completion persists across sessions.
-- [ ] Course completion is derived from the required lessons for the published curriculum version.
-- [ ] My Workspace-facing totals can be calculated correctly by the API/domain layer.
-- [ ] No quizzes, flashcards, grading, or instructor tools have been added.
+- [x] Public visitors can open designated courses and lessons.
+- [x] Mathematical notation renders correctly in supported browsers.
+- [x] Authenticated learners can mark lessons complete.
+- [x] Completion persists across sessions.
+- [x] Course completion is derived from the required lessons for the published curriculum version.
+- [x] My Workspace-facing totals can be calculated correctly by the API/domain layer.
+- [x] No quizzes, flashcards, grading, or instructor tools have been added.
 
-**Evidence to record:** stable content IDs, sample lesson paths, notation examples, API/unit tests, and persistence test.
+**Evidence to record:** `docs/reports/QUR-P1-001.md` and `docs/reports/QUR-P1-001/screenshots/`.
 
 ### Phase 2 — Quantum Circuit Studio
 

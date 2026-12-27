@@ -48,6 +48,7 @@ All specifications and architectural standards are preserved in the `docs/` dire
 | [`docs/architecture-implementation-plan.md`](./docs/architecture-implementation-plan.md) | System architecture blueprint, module boundaries, worker isolation, and deployment topology. |
 | [`docs/design.md`](./docs/design.md) | Frontend design specification, design tokens, color palette, typography, routes, and component architecture. |
 | [`docs/phase-tracker.md`](./docs/phase-tracker.md) | Operational progress tracker, phase completion gates, blockers, and test evidence log. |
+| [`docs/curriculum-authoring.md`](./docs/curriculum-authoring.md) | Phase 1 curriculum authoring, safe LaTeX, idempotent sync CLI, completion rules, and API guide. |
 | [`docs/decisions/architecture-decisions.md`](./docs/decisions/architecture-decisions.md) | Architecture Decision Records (ADRs 001 through 009). |
 | [`docs/prd-publication.md`](./docs/prd-publication.md) | High-level stakeholder and publication PRD describing vision, SIH alignment, and future roadmap. |
 
@@ -57,8 +58,8 @@ All specifications and architectural standards are preserved in the `docs/` dire
 
 Implementation is executed in nine strict sequential phases. Features from later phases or V2 backlogs are strictly barred from earlier phases:
 
-- [ ] **Phase 0 — Foundation and Design System** *(Ready for owner review — `QUR-P0A-001` through `QUR-P0F-001`)*: Project structure, React 19/Vite/Tailwind v4 design system, landing page, FastAPI modular monolith, Psycopg 3 + SQLAlchemy async Neon PostgreSQL (`sslmode=verify-full`, `channel_binding=require`), Alembic migrations (`20261226_0002`), Argon2id + PyJWT session-aware authentication, Web Locks + `BroadcastChannel` multi-tab sync, CI workflow, and automated unit/integration/E2E suites.
-- [ ] **Phase 1 — Learning Academy**: Curriculum structure, lesson viewer, mathematical notation, interactive demos, lesson completion tracking.
+- [x] **Phase 0 — Foundation and Design System** *(Ready for owner review — `QUR-P0A-001` through `QUR-P0F-001`)*: Project structure, React 19/Vite/Tailwind v4 design system, landing page, FastAPI modular monolith, Psycopg 3 + SQLAlchemy async Neon PostgreSQL (`sslmode=verify-full`, `channel_binding=require`), Alembic migrations (`20261226_0002`), Argon2id + PyJWT session-aware authentication, Web Locks + `BroadcastChannel` multi-tab sync, CI workflow, and automated unit/integration/E2E suites.
+- [ ] **Phase 1 — Learning Academy** *(Ready for owner review — `QUR-P1-001`)*: Version-controlled curriculum (`3` courses, `6` sections, `16` lessons), Alembic migration `20261227_0003`, idempotent sync CLI, `/api/v1/courses`, `/api/v1/lessons`, `/api/v1/lessons/{id}/completion`, `/api/v1/me/progress`, lazy-loaded KaTeX rendering (`ADR-009`), 3 illustrative interactive quantum demonstrations, accessible responsive Learning Academy UI (`/learn`, `/learn/:courseSlug`, `/learn/:courseSlug/:lessonSlug`), and real Workspace progress totals.
 - [ ] **Phase 2 — Quantum Circuit Studio**: Canonical IR v1, graphical circuit canvas, gate registry, parameter editing, deterministic validation, undo/redo, save/load.
 - [ ] **Phase 3 — Simulation Engine & Code Lab**: Isolated worker, Qiskit Aer simulation (statevector + shot-based), Python editor, AST-based code-to-circuit parser, run metadata.
 - [ ] **Phase 4 — Visualization Lab**: Histograms, statevector amplitude inspections, Bloch sphere, multi-qubit representations, stepwise transitions.
@@ -134,6 +135,7 @@ Vite proxies `/api` requests to `http://127.0.0.1:8000`.
 ### Local URLs
 
 - Frontend: `http://127.0.0.1:5173/`
+- Learning Academy: `http://127.0.0.1:5173/learn`
 - Dev backend health UI: `http://127.0.0.1:5173/__health` (dev-only; 404 in production builds)
 - Dev design system reference: `http://127.0.0.1:5173/__design` (dev-only; 404 in production builds)
 - Backend liveness: `http://127.0.0.1:8000/api/v1/health/live`
@@ -153,6 +155,13 @@ Vite proxies `/api` requests to `http://127.0.0.1:8000`.
 .\scripts\db-migrate.ps1 -Command upgrade
 # Target isolated TEST_DATABASE_URL_DIRECT:
 .\scripts\db-migrate.ps1 -Command upgrade -TestDb
+
+# Validate & idempotently sync Learning Academy curriculum (from backend/)
+.\.venv\Scripts\python.exe -m app.cli.sync_curriculum --validate-only
+.\.venv\Scripts\python.exe -m app.cli.sync_curriculum --dry-run
+.\.venv\Scripts\python.exe -m app.cli.sync_curriculum
+# Target isolated TEST_DATABASE_URL_DIRECT:
+.\.venv\Scripts\python.exe -m app.cli.sync_curriculum --use-test-db
 ```
 
 ### Verification Commands

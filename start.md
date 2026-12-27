@@ -4,7 +4,7 @@
 **Tagline:** Explore. Experiment. Understand.  
 **Document:** `start.md`  
 **Version:** V1.0 — Draft for review  
-**Current project stage:** Phase 0 — Foundation and design system  
+**Current project stage:** Phase 1 — Learning Academy (Ready for owner review — `QUR-P1-001`)  
 **Primary coding agent:** Antigravity
 
 ---
