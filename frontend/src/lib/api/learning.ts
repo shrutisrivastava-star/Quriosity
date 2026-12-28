@@ -117,6 +117,7 @@ export function createLearningApi(client = defaultApiClient) {
       return envelope.data!;
     },
 
+    /** Fetch one active published lesson; always pass `courseSlugOrId` when navigating by slug. */
     async getLesson(
       lessonSlugOrId: string,
       courseSlugOrId?: string,
@@ -131,6 +132,7 @@ export function createLearningApi(client = defaultApiClient) {
       return envelope.data!;
     },
 
+    /** Explicitly persist completion using canonical stable `lesson.id` (never slug). */
     async setLessonCompletion(
       lessonId: string,
       accessToken: string,

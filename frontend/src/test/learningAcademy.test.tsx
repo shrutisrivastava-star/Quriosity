@@ -476,4 +476,98 @@ describe('Learning Academy UI, KaTeX fallback, demos, and progress tracking', ()
     expect(lessonCount).toBe(16);
     expect(expressionCount).toBeGreaterThanOrEqual(300);
   });
+
+  it('qualifies lesson slug reads with parent course and completes using canonical lesson ID across shared slugs', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.endsWith('/auth/session-token')) {
+        return jsonEnvelope({
+          access_token: 'tok-dup',
+          token_type: 'Bearer',
+          expires_in: 900,
+          user: {
+            id: 'user-dup',
+            email: 'dup@example.invalid',
+            display_name: 'Dup Tester',
+            is_active: true,
+            created_at: '2026-12-28T00:00:00Z',
+          },
+        });
+      }
+      if (url.endsWith('/me/progress')) {
+        return jsonEnvelope({
+          completed_lessons_count: 0,
+          total_lessons_count: 2,
+          completed_required_lessons_count: 0,
+          total_required_lessons_count: 2,
+          completed_courses_count: 0,
+          total_courses_count: 2,
+          historical_completed_count: 0,
+          zero_required_course_rule: 'Rule',
+          completed_lesson_ids: [],
+          courses: [],
+        });
+      }
+      if (url.includes('/lessons/shared-intro?course=course-b')) {
+        return jsonEnvelope({
+          ...SAMPLE_LESSON_DETAIL,
+          id: 'lesson-b-intro',
+          slug: 'shared-intro',
+          title: 'Course B Shared Intro',
+          course: {
+            id: 'course-b',
+            slug: 'course-b',
+            title: 'Course B',
+            difficulty: 'intermediate',
+          },
+        });
+      }
+      if (url.endsWith('/courses/course-b')) {
+        return jsonEnvelope({
+          ...SAMPLE_COURSE_DETAIL,
+          id: 'course-b',
+          slug: 'course-b',
+          title: 'Course B',
+        });
+      }
+      if (url.endsWith('/lessons/lesson-b-intro/completion')) {
+        return jsonEnvelope({
+          lesson_id: 'lesson-b-intro',
+          lesson_slug: 'shared-intro',
+          course_id: 'course-b',
+          completed: true,
+          completed_at: '2026-12-28T00:00:00Z',
+          curriculum_version: '1.0.0',
+          course_completed: false,
+          course_completed_required_count: 1,
+          course_total_required_count: 2,
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/learn/course-b/shared-intro']}>
+        <App enableDevRoutes={false} />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Course B Shared Intro', level: 1 }),
+    ).toBeInTheDocument();
+    expect(requestedUrls.some((u) => u.includes('/lessons/shared-intro?course=course-b'))).toBe(
+      true,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Mark lesson complete' }));
+    await waitFor(() => {
+      expect(requestedUrls.some((u) => u.endsWith('/lessons/lesson-b-intro/completion'))).toBe(
+        true,
+      );
+    });
+    expect(requestedUrls.some((u) => u.endsWith('/lessons/shared-intro/completion'))).toBe(false);
+  });
 });

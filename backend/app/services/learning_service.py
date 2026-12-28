@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,6 +53,25 @@ def _as_difficulty(value: str) -> DifficultyLevel:
     if value in ("beginner", "intermediate", "advanced"):
         return value  # type: ignore[return-value]
     return "beginner"
+
+
+async def _resolve_eligible_course(
+    session: AsyncSession,
+    course_ref: str,
+) -> Course | None:
+    """Resolve an active published course preferring canonical ID over slug."""
+    by_id = (
+        await session.execute(select(Course).where(Course.id == course_ref))
+    ).scalar_one_or_none()
+    if by_id is not None:
+        if by_id.is_published and not by_id.is_retired:
+            return by_id
+        return None
+    return (
+        await session.execute(
+            select(Course).where(Course.slug == course_ref, *_eligible_course_filters())
+        )
+    ).scalar_one_or_none()
 
 
 def _compute_course_completed(
@@ -194,11 +213,7 @@ async def get_published_course_detail(
     course_ref: str,
 ) -> CourseDetailData:
     """Return an active published course with ordered sections and lesson summaries."""
-    course_stmt = select(Course).where(
-        or_(Course.id == course_ref, Course.slug == course_ref),
-        *_eligible_course_filters(),
-    )
-    course = (await session.execute(course_stmt)).scalar_one_or_none()
+    course = await _resolve_eligible_course(session, course_ref)
     if course is None:
         raise AppError(
             code="COURSE_NOT_FOUND",
@@ -305,30 +320,81 @@ async def get_published_lesson_detail(
     *,
     course_ref: str | None = None,
 ) -> LessonDetailData:
-    """Return one active published lesson plus neighboring published prev/next links."""
-    stmt = (
-        select(Lesson, Course, Section)
-        .join(Course, Course.id == Lesson.course_id)
-        .join(Section, Section.id == Lesson.section_id)
-        .where(
-            or_(Lesson.id == lesson_ref, Lesson.slug == lesson_ref),
-            *_eligible_lesson_filters(),
-            *_eligible_course_filters(),
-            *_eligible_section_filters(),
-        )
-    )
+    """Return one active published public lesson plus neighboring published prev/next links.
+
+    Resolution avoids ID-vs-slug and cross-course ambiguity:
+    1. Canonical globally unique `Lesson.id` is checked first. If present in DB but
+       ineligible or belonging to a different parent `course_ref`, fail 404 (no slug fallback).
+    2. Otherwise resolve by `Lesson.slug` among eligible lessons. When `course_ref` is
+       omitted and multiple published courses share the slug, fail 409 `LESSON_SLUG_AMBIGUOUS`.
+    """
+    target_course: Course | None = None
     if course_ref:
-        stmt = stmt.where(or_(Course.id == course_ref, Course.slug == course_ref))
+        target_course = await _resolve_eligible_course(session, course_ref)
+        if target_course is None:
+            raise AppError(
+                code="LESSON_NOT_FOUND",
+                message="The requested lesson was not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
 
-    row = (await session.execute(stmt)).first()
-    if row is None:
-        raise AppError(
-            code="LESSON_NOT_FOUND",
-            message="The requested lesson was not found.",
-            status_code=status.HTTP_404_NOT_FOUND,
+    id_row = (
+        await session.execute(
+            select(Lesson, Course, Section)
+            .join(Course, Course.id == Lesson.course_id)
+            .join(Section, Section.id == Lesson.section_id)
+            .where(Lesson.id == lesson_ref)
         )
+    ).first()
 
-    lesson, course, section = row
+    if id_row is not None:
+        lesson, course, section = id_row
+        is_eligible = (
+            lesson.is_published
+            and not lesson.is_retired
+            and lesson.is_public
+            and course.is_published
+            and not course.is_retired
+            and section.is_published
+        )
+        if not is_eligible or (target_course is not None and course.id != target_course.id):
+            raise AppError(
+                code="LESSON_NOT_FOUND",
+                message="The requested lesson was not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+    else:
+        slug_stmt = (
+            select(Lesson, Course, Section)
+            .join(Course, Course.id == Lesson.course_id)
+            .join(Section, Section.id == Lesson.section_id)
+            .where(
+                Lesson.slug == lesson_ref,
+                *_eligible_lesson_filters(),
+                *_eligible_course_filters(),
+                *_eligible_section_filters(),
+            )
+        )
+        if target_course is not None:
+            slug_stmt = slug_stmt.where(Lesson.course_id == target_course.id)
+
+        rows = list((await session.execute(slug_stmt)).all())
+        if not rows:
+            raise AppError(
+                code="LESSON_NOT_FOUND",
+                message="The requested lesson was not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        if len(rows) > 1:
+            raise AppError(
+                code="LESSON_SLUG_AMBIGUOUS",
+                message=(
+                    "Multiple published lessons share this slug; specify a parent course "
+                    "or request the canonical lesson ID."
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+        lesson, course, section = rows[0]
 
     # Query ordered published sibling lessons in this course for safe prev/next navigation.
     nav_stmt = (
@@ -399,19 +465,30 @@ async def set_lesson_completion(
     user_id: UUID,
     lesson_ref: str,
     completed: bool = True,
+    course_ref: str | None = None,
 ) -> LessonCompletionData:
-    """Idempotently mark or unmark an active published lesson complete for the given user."""
+    """Idempotently mark/unmark an active published lesson complete using canonical Lesson.id."""
     stmt = (
         select(Lesson, Course)
         .join(Course, Course.id == Lesson.course_id)
         .join(Section, Section.id == Lesson.section_id)
         .where(
-            or_(Lesson.id == lesson_ref, Lesson.slug == lesson_ref),
+            Lesson.id == lesson_ref,
             *_eligible_lesson_filters(),
             *_eligible_course_filters(),
             *_eligible_section_filters(),
         )
     )
+    if course_ref is not None:
+        target_course = await _resolve_eligible_course(session, course_ref)
+        if target_course is None:
+            raise AppError(
+                code="LESSON_NOT_FOUND",
+                message="The requested lesson was not found or is not published.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        stmt = stmt.where(Lesson.course_id == target_course.id)
+
     row = (await session.execute(stmt)).first()
     if row is None:
         raise AppError(

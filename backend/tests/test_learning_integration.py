@@ -55,6 +55,13 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
     temp_unpub_course_id = f"course-p1-draft-{run_id}"
     temp_unpub_course_sec_id = f"sec-p1-draft-{run_id}"
     temp_unpub_course_lesson_id = f"lesson-p1-draftc-{run_id}"
+    dup_slug = f"shared-intro-{run_id}"
+    dup_course_1_id = f"course-p1-dup1-{run_id}"
+    dup_course_2_id = f"course-p1-dup2-{run_id}"
+    dup_sec_1_id = f"sec-p1-dup1-{run_id}"
+    dup_sec_2_id = f"sec-p1-dup2-{run_id}"
+    dup_lesson_1_id = f"lesson-p1-dup1-{run_id}"
+    dup_lesson_2_id = f"lesson-p1-dup2-{run_id}"
 
     test_settings = Settings(
         _env_file=None,
@@ -131,6 +138,36 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         is_retired=False,
                         curriculum_version="1.0.0",
                     ),
+                    Course(
+                        id=dup_course_1_id,
+                        slug=f"{dup_course_1_id}-slug",
+                        title="Duplicate Slug Course 1",
+                        description="Course 1 for shared slug ambiguity test.",
+                        difficulty="beginner",
+                        topics=["test-synthetic"],
+                        prerequisites=[],
+                        learning_outcomes=["Resolve shared slug cleanly."],
+                        estimated_minutes=10,
+                        sort_order=993,
+                        is_published=True,
+                        is_retired=False,
+                        curriculum_version="1.0.0",
+                    ),
+                    Course(
+                        id=dup_course_2_id,
+                        slug=f"{dup_course_2_id}-slug",
+                        title="Duplicate Slug Course 2",
+                        description="Course 2 for shared slug ambiguity test.",
+                        difficulty="intermediate",
+                        topics=["test-synthetic"],
+                        prerequisites=[],
+                        learning_outcomes=["Resolve shared slug cleanly."],
+                        estimated_minutes=10,
+                        sort_order=994,
+                        is_published=True,
+                        is_retired=False,
+                        curriculum_version="1.0.0",
+                    ),
                 ]
             )
             await s.flush()
@@ -165,6 +202,22 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         course_id=temp_unpub_course_id,
                         slug="sec-draft",
                         title="Draft Course Section",
+                        sort_order=0,
+                        is_published=True,
+                    ),
+                    Section(
+                        id=dup_sec_1_id,
+                        course_id=dup_course_1_id,
+                        slug="sec-dup-1",
+                        title="Dup Section 1",
+                        sort_order=0,
+                        is_published=True,
+                    ),
+                    Section(
+                        id=dup_sec_2_id,
+                        course_id=dup_course_2_id,
+                        slug="sec-dup-2",
+                        title="Dup Section 2",
                         sort_order=0,
                         is_published=True,
                     ),
@@ -327,6 +380,44 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         curriculum_version="1.0.0",
                         content_hash="7" * 64,
                     ),
+                    Lesson(
+                        id=dup_lesson_1_id,
+                        course_id=dup_course_1_id,
+                        section_id=dup_sec_1_id,
+                        slug=dup_slug,
+                        title="Shared Intro Course 1",
+                        summary="Shared slug lesson belonging to Course 1.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=0,
+                        is_required=True,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=True,
+                        content_ref="synthetic/dup1.json",
+                        content_blocks=[{"type": "paragraph", "text": "Course 1 intro."}],
+                        curriculum_version="1.0.0",
+                        content_hash="a" * 64,
+                    ),
+                    Lesson(
+                        id=dup_lesson_2_id,
+                        course_id=dup_course_2_id,
+                        section_id=dup_sec_2_id,
+                        slug=dup_slug,
+                        title="Shared Intro Course 2",
+                        summary="Shared slug lesson belonging to Course 2.",
+                        difficulty="intermediate",
+                        estimated_minutes=5,
+                        sort_order=0,
+                        is_required=True,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=True,
+                        content_ref="synthetic/dup2.json",
+                        content_blocks=[{"type": "paragraph", "text": "Course 2 intro."}],
+                        curriculum_version="1.0.0",
+                        content_hash="b" * 64,
+                    ),
                 ]
             )
             await s.commit()
@@ -384,6 +475,37 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                     await client.get(f"/api/v1/courses/{temp_unpub_course_id}")
                 ).status_code == 404
                 assert (await client.get("/api/v1/lessons/does-not-exist-xyz")).status_code == 404
+
+                # Duplicate slug across two courses: qualified lookups resolve exact lessons,
+                # unqualified ambiguous slug returns 409, canonical IDs resolve cleanly, and
+                # mismatched parent course fails 404.
+                r_dup1 = await client.get(
+                    f"/api/v1/lessons/{dup_slug}",
+                    params={"course": f"{dup_course_1_id}-slug"},
+                )
+                assert r_dup1.status_code == 200
+                assert r_dup1.json()["data"]["id"] == dup_lesson_1_id
+
+                r_dup2 = await client.get(
+                    f"/api/v1/lessons/{dup_slug}",
+                    params={"course": dup_course_2_id},
+                )
+                assert r_dup2.status_code == 200
+                assert r_dup2.json()["data"]["id"] == dup_lesson_2_id
+
+                r_ambig = await client.get(f"/api/v1/lessons/{dup_slug}")
+                assert r_ambig.status_code == 409
+                assert r_ambig.json()["error"]["code"] == "LESSON_SLUG_AMBIGUOUS"
+
+                r_by_id = await client.get(f"/api/v1/lessons/{dup_lesson_2_id}")
+                assert r_by_id.status_code == 200
+                assert r_by_id.json()["data"]["course"]["id"] == dup_course_2_id
+
+                r_mismatch = await client.get(
+                    f"/api/v1/lessons/{dup_lesson_1_id}",
+                    params={"course": dup_course_2_id},
+                )
+                assert r_mismatch.status_code == 404
 
                 # Reading a public lesson works without auth.
                 r_lesson = await client.get("/api/v1/lessons/superposition")
@@ -538,6 +660,19 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                 ]
                 assert temp_req_id in prog_a_ren["completed_lesson_ids"]
 
+                # Slug-based completion fails (404); canonical ID updates intended course only.
+                r_slug_comp = await client.put(
+                    f"/api/v1/lessons/{dup_slug}/completion", headers=auth_a
+                )
+                assert r_slug_comp.status_code == 404
+                r_id_comp = await client.put(
+                    f"/api/v1/lessons/{dup_lesson_2_id}/completion", headers=auth_a
+                )
+                assert r_id_comp.status_code == 200
+                prog_dup = (await client.get("/api/v1/me/progress", headers=auth_a)).json()["data"]
+                assert dup_lesson_2_id in prog_dup["completed_lesson_ids"]
+                assert dup_lesson_1_id not in prog_dup["completed_lesson_ids"]
+
                 # Confirm only 1 completion row exists for (uid_a, temp_req_id).
                 async with direct_factory() as s:
                     cnt = (
@@ -571,6 +706,8 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                             temp_new_req_id,
                             temp_zero_opt_id,
                             temp_unpub_course_lesson_id,
+                            dup_lesson_1_id,
+                            dup_lesson_2_id,
                         ]
                     )
                 )
@@ -583,13 +720,23 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                             temp_unpub_sec_id,
                             temp_zero_sec_id,
                             temp_unpub_course_sec_id,
+                            dup_sec_1_id,
+                            dup_sec_2_id,
                         ]
                     )
                 )
             )
             await s.execute(
                 delete(Course).where(
-                    Course.id.in_([temp_course_id, temp_zero_course_id, temp_unpub_course_id])
+                    Course.id.in_(
+                        [
+                            temp_course_id,
+                            temp_zero_course_id,
+                            temp_unpub_course_id,
+                            dup_course_1_id,
+                            dup_course_2_id,
+                        ]
+                    )
                 )
             )
             await s.commit()

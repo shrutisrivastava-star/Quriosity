@@ -108,17 +108,22 @@ async def get_lesson(
 @router.put(
     "/lessons/{lesson_id}/completion",
     response_model=ApiResponse[LessonCompletionData],
-    summary="Mark the authenticated learner's lesson complete (idempotent)",
+    summary="Mark the authenticated learner's lesson complete (idempotent, canonical lesson ID)",
 )
 async def put_lesson_completion(
     lesson_id: str,
     request: Request,
     response: Response,
+    course: str | None = Query(
+        default=None,
+        max_length=120,
+        description="Optional parent course ID or slug constraint.",
+    ),
     body: LessonCompletionRequest | None = Body(default=None),  # noqa: B008
     current_user: User = Depends(get_current_user),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> ApiResponse[LessonCompletionData]:
-    """Explicitly persist lesson completion for the session-authenticated learner."""
+    """Explicitly persist lesson completion for the authenticated learner by canonical ID."""
     response.headers["Cache-Control"] = "no-store"
     completed = body.completed if body is not None else True
     data = await set_lesson_completion(
@@ -126,6 +131,7 @@ async def put_lesson_completion(
         user_id=current_user.id,
         lesson_ref=lesson_id,
         completed=completed,
+        course_ref=course,
     )
     return ApiResponse[LessonCompletionData](
         data=data,
