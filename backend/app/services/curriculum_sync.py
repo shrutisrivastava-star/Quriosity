@@ -557,5 +557,8 @@ async def sync_curriculum_to_db(
 
     if not dry_run:
         await session.flush()
+        from app.services.learning_service import invalidate_public_curriculum_cache
+
+        invalidate_public_curriculum_cache()
 
     return result

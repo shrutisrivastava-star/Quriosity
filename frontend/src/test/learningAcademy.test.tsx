@@ -570,4 +570,83 @@ describe('Learning Academy UI, KaTeX fallback, demos, and progress tracking', ()
     });
     expect(requestedUrls.some((u) => u.endsWith('/lessons/shared-intro/completion'))).toBe(false);
   });
+
+  it('reuses the loaded course outline across intra-course lesson navigation without redundant /courses requests', async () => {
+    let courseFetchCount = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/session-token')) {
+        return jsonEnvelope(null, 401);
+      }
+      if (url.endsWith('/courses/quantum-computing-fundamentals')) {
+        courseFetchCount += 1;
+        return jsonEnvelope({
+          ...SAMPLE_COURSE_DETAIL,
+          sections: [
+            {
+              ...SAMPLE_COURSE_DETAIL.sections[0],
+              lessons: [
+                ...SAMPLE_COURSE_DETAIL.sections[0].lessons,
+                {
+                  ...SAMPLE_COURSE_DETAIL.sections[0].lessons[0],
+                  id: 'lesson-qc-measurement',
+                  slug: 'measurement-and-probability',
+                  title: 'Measurement and Probability',
+                  sort_order: 1,
+                },
+              ],
+            },
+          ],
+        });
+      }
+      if (url.includes('/lessons/superposition?course=quantum-computing-fundamentals')) {
+        return jsonEnvelope({
+          ...SAMPLE_LESSON_DETAIL,
+          next_lesson: {
+            id: 'lesson-qc-measurement',
+            slug: 'measurement-and-probability',
+            title: 'Measurement and Probability',
+            section_title: 'Superposition & Measurement',
+          },
+        });
+      }
+      if (
+        url.includes('/lessons/measurement-and-probability?course=quantum-computing-fundamentals')
+      ) {
+        return jsonEnvelope({
+          ...SAMPLE_LESSON_DETAIL,
+          id: 'lesson-qc-measurement',
+          slug: 'measurement-and-probability',
+          title: 'Measurement and Probability',
+          previous_lesson: {
+            id: 'lesson-qc-superposition',
+            slug: 'superposition',
+            title: 'Superposition',
+            section_title: 'Superposition & Measurement',
+          },
+          next_lesson: null,
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/learn/quantum-computing-fundamentals/superposition']}>
+        <App enableDevRoutes={false} />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Superposition', level: 1 }),
+    ).toBeInTheDocument();
+    expect(courseFetchCount).toBe(1);
+
+    await user.click(screen.getByRole('link', { name: /^Measurement and Probability$/i }));
+    expect(
+      await screen.findByRole('heading', { name: 'Measurement and Probability', level: 1 }),
+    ).toBeInTheDocument();
+    // Navigating to a sibling lesson within the same course must NOT re-fetch GET /courses/{slug}.
+    expect(courseFetchCount).toBe(1);
+  });
 });

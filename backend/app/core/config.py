@@ -221,6 +221,7 @@ class Settings(BaseSettings):
 
     auth_rate_limit_max_attempts: int = 10
     auth_rate_limit_window_seconds: int = 60
+    curriculum_cache_ttl_seconds: float = 60.0
 
     _ephemeral_dev_jwt_secret: str | None = PrivateAttr(default=None)
 

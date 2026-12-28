@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -112,6 +112,7 @@ export function LessonReaderPage() {
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const loadedCourseRef = useRef<CourseDetailData | null>(null);
 
   const loadData = useCallback(
     async (signal?: AbortSignal) => {
@@ -120,12 +121,24 @@ export function LessonReaderPage() {
       setError(null);
       setCompletionError(null);
       try {
-        const [lessonRes, courseRes] = await Promise.all([
-          defaultLearningApi.getLesson(lessonSlug, courseSlug, signal),
-          defaultLearningApi.getCourse(courseSlug, signal),
-        ]);
-        setLesson(lessonRes);
-        setCourse(courseRes);
+        const cachedCourse = loadedCourseRef.current;
+        const canReuseCourse =
+          cachedCourse !== null &&
+          (cachedCourse.slug === courseSlug || cachedCourse.id === courseSlug);
+
+        if (canReuseCourse) {
+          const lessonRes = await defaultLearningApi.getLesson(lessonSlug, courseSlug, signal);
+          setLesson(lessonRes);
+          setCourse(cachedCourse);
+        } else {
+          const [lessonRes, courseRes] = await Promise.all([
+            defaultLearningApi.getLesson(lessonSlug, courseSlug, signal),
+            defaultLearningApi.getCourse(courseSlug, signal),
+          ]);
+          loadedCourseRef.current = courseRes;
+          setLesson(lessonRes);
+          setCourse(courseRes);
+        }
       } catch (err) {
         if (signal?.aborted) {
           return;

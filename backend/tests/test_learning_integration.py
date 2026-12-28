@@ -72,6 +72,7 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
         database_url_direct=direct_url,
         jwt_secret_key="a" * 64,
         cookie_secure=False,
+        curriculum_cache_ttl_seconds=0.0,
     )
     app = create_app(settings=test_settings)
     direct_engine = build_async_engine(direct_url, pooled=False, connect_timeout_seconds=10.0)

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from collections import OrderedDict
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,6 +58,51 @@ def _as_difficulty(value: str) -> DifficultyLevel:
     return "beginner"
 
 
+_MAX_CACHE_ENTRIES = 256
+_CACHE_LOCK = threading.Lock()
+_PUBLIC_CURRICULUM_CACHE: OrderedDict[tuple[object, ...], tuple[float, Any]] = OrderedDict()
+
+
+def invalidate_public_curriculum_cache() -> None:
+    """Clear all cached public curriculum responses (called on sync mutations/tests)."""
+    with _CACHE_LOCK:
+        _PUBLIC_CURRICULUM_CACHE.clear()
+
+
+def _session_cache_scope(session: AsyncSession) -> int:
+    try:
+        return id(session.get_bind())
+    except Exception:
+        return 0
+
+
+def _cache_get(key: tuple[object, ...], ttl_seconds: float) -> Any | None:
+    if ttl_seconds <= 0:
+        return None
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        entry = _PUBLIC_CURRICULUM_CACHE.get(key)
+        if entry is None:
+            return None
+        expires_at, payload = entry
+        if expires_at <= now:
+            _PUBLIC_CURRICULUM_CACHE.pop(key, None)
+            return None
+        _PUBLIC_CURRICULUM_CACHE.move_to_end(key)
+        return payload
+
+
+def _cache_set(key: tuple[object, ...], payload: Any, ttl_seconds: float) -> None:
+    if ttl_seconds <= 0:
+        return
+    expires_at = time.monotonic() + ttl_seconds
+    with _CACHE_LOCK:
+        _PUBLIC_CURRICULUM_CACHE[key] = (expires_at, payload)
+        _PUBLIC_CURRICULUM_CACHE.move_to_end(key)
+        while len(_PUBLIC_CURRICULUM_CACHE) > _MAX_CACHE_ENTRIES:
+            _PUBLIC_CURRICULUM_CACHE.popitem(last=False)
+
+
 async def _resolve_eligible_course(
     session: AsyncSession,
     course_ref: str,
@@ -88,80 +136,103 @@ async def list_published_courses(
     *,
     difficulty: str | None = None,
     query: str | None = None,
+    cache_ttl_seconds: float = 0.0,
 ) -> CourseListData:
-    """List active published courses with aggregate counts (zero N+1 queries)."""
-    active_ver_stmt = select(CurriculumVersion.version).where(CurriculumVersion.is_active.is_(True))
-    active_version = (await session.execute(active_ver_stmt)).scalar_one_or_none()
+    """List active published courses via one single SQL query (zero N+1 / minimal WAN RTT)."""
+    norm_diff = difficulty.strip().lower() if difficulty else None
+    norm_q = query.strip().lower() if query else None
 
-    course_stmt = (
-        select(Course)
-        .where(*_eligible_course_filters())
-        .order_by(Course.sort_order.asc(), Course.id.asc())
+    cache_key = (_session_cache_scope(session), "courses", norm_diff or "", norm_q or "")
+    cached = _cache_get(cache_key, cache_ttl_seconds)
+    if cached is not None:
+        return cached  # type: ignore[no-any-return]
+
+    active_ver_sq = (
+        select(CurriculumVersion.version)
+        .where(CurriculumVersion.is_active.is_(True))
+        .limit(1)
+        .scalar_subquery()
     )
-    all_courses = list((await session.execute(course_stmt)).scalars().all())
-    if not all_courses:
-        return CourseListData(
+    stmt = (
+        select(
+            active_ver_sq.label("active_version"),
+            Course,
+            Section.id.label("section_id"),
+            Section.sort_order.label("section_sort_order"),
+            Lesson.id.label("lesson_id"),
+            Lesson.slug.label("lesson_slug"),
+            Lesson.sort_order.label("lesson_sort_order"),
+            Lesson.is_required.label("lesson_is_required"),
+            Lesson.has_interactive_demo.label("lesson_has_demo"),
+        )
+        .select_from(Course)
+        .outerjoin(
+            Section,
+            and_(Section.course_id == Course.id, *_eligible_section_filters()),
+        )
+        .outerjoin(
+            Lesson,
+            and_(
+                Lesson.section_id == Section.id,
+                Lesson.course_id == Course.id,
+                *_eligible_lesson_filters(),
+            ),
+        )
+        .where(*_eligible_course_filters())
+        .order_by(
+            Course.sort_order.asc(),
+            Course.id.asc(),
+            Section.sort_order.asc(),
+            Lesson.sort_order.asc(),
+            Lesson.id.asc(),
+        )
+    )
+    rows = list((await session.execute(stmt)).all())
+    if not rows:
+        empty = CourseListData(
             courses=[],
-            curriculum_version=active_version,
+            curriculum_version=None,
             total_courses=0,
             total_lessons=0,
             total_required_lessons=0,
         )
+        _cache_set(cache_key, empty, cache_ttl_seconds)
+        return empty
 
-    course_ids = [c.id for c in all_courses]
+    active_version: str | None = rows[0].active_version
+    courses_map: dict[str, Course] = {}
+    lessons_by_course: dict[str, list[tuple[str, str, str, int, int, bool, bool]]] = {}
 
-    section_stmt = (
-        select(Section.id, Section.course_id, Section.sort_order)
-        .where(Section.course_id.in_(course_ids), *_eligible_section_filters())
-        .order_by(Section.course_id.asc(), Section.sort_order.asc())
-    )
-    section_rows = list((await session.execute(section_stmt)).all())
-    section_order_map: dict[str, int] = {}
-    sections_by_course: dict[str, list[str]] = {cid: [] for cid in course_ids}
-    for sid, cid, sorder in section_rows:
-        section_order_map[sid] = sorder
-        sections_by_course[cid].append(sid)
-
-    # Fetch lightweight lesson metadata ONLY (never content_blocks on catalogue list).
-    lesson_stmt = select(
-        Lesson.id,
-        Lesson.course_id,
-        Lesson.section_id,
-        Lesson.slug,
-        Lesson.sort_order,
-        Lesson.is_required,
-        Lesson.has_interactive_demo,
-    ).where(
-        Lesson.course_id.in_(course_ids),
-        *_eligible_lesson_filters(),
-    )
-    lesson_rows = list((await session.execute(lesson_stmt)).all())
-
-    lessons_by_course: dict[str, list[tuple[str, str, str, int, bool, bool]]] = {
-        cid: [] for cid in course_ids
-    }
-    for lid, cid, sid, slug, lorder, is_req, has_demo in lesson_rows:
-        if sid not in section_order_map:
-            continue
-        lessons_by_course[cid].append((lid, sid, slug, lorder, is_req, has_demo))
-
-    norm_diff = difficulty.strip().lower() if difficulty else None
-    norm_q = query.strip().lower() if query else None
+    for row in rows:
+        course = row.Course
+        if course.id not in courses_map:
+            courses_map[course.id] = course
+            lessons_by_course[course.id] = []
+        if row.section_id is not None and row.lesson_id is not None:
+            lessons_by_course[course.id].append(
+                (
+                    row.lesson_id,
+                    row.section_id,
+                    row.lesson_slug,
+                    row.section_sort_order,
+                    row.lesson_sort_order,
+                    bool(row.lesson_is_required),
+                    bool(row.lesson_has_demo),
+                )
+            )
 
     total_lessons_all = 0
     total_required_all = 0
     summaries: list[CourseSummary] = []
 
-    for course in all_courses:
+    for course in courses_map.values():
         ordered_lessons = sorted(
             lessons_by_course[course.id],
-            key=lambda item: (section_order_map[item[1]], item[3], item[0]),
+            key=lambda item: (item[3], item[4], item[0]),
         )
         lesson_count = len(ordered_lessons)
-        required_count = sum(1 for item in ordered_lessons if item[4])
-        demo_count = sum(1 for item in ordered_lessons if item[5])
-        # Count ONLY eligible sections that actually contain at least one eligible lesson
-        # so catalogue section_count matches course overview len(sections) unconditionally.
+        required_count = sum(1 for item in ordered_lessons if item[5])
+        demo_count = sum(1 for item in ordered_lessons if item[6])
         active_nonempty_section_count = len({item[1] for item in ordered_lessons})
         total_lessons_all += lesson_count
         total_required_all += required_count
@@ -202,20 +273,29 @@ async def list_published_courses(
             )
         )
 
-    return CourseListData(
+    result = CourseListData(
         courses=summaries,
         curriculum_version=active_version,
-        total_courses=len(all_courses),
+        total_courses=len(courses_map),
         total_lessons=total_lessons_all,
         total_required_lessons=total_required_all,
     )
+    _cache_set(cache_key, result, cache_ttl_seconds)
+    return result
 
 
 async def get_published_course_detail(
     session: AsyncSession,
     course_ref: str,
+    *,
+    cache_ttl_seconds: float = 0.0,
 ) -> CourseDetailData:
     """Return an active published course with ordered sections and lesson summaries."""
+    cache_key = (_session_cache_scope(session), "course", course_ref)
+    cached = _cache_get(cache_key, cache_ttl_seconds)
+    if cached is not None:
+        return cached  # type: ignore[no-any-return]
+
     course = await _resolve_eligible_course(session, course_ref)
     if course is None:
         raise AppError(
@@ -224,70 +304,73 @@ async def get_published_course_detail(
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
-    sections = list(
-        (
-            await session.execute(
-                select(Section)
-                .where(Section.course_id == course.id, *_eligible_section_filters())
-                .order_by(Section.sort_order.asc(), Section.id.asc())
-            )
-        )
-        .scalars()
-        .all()
-    )
-
-    lesson_rows = list(
+    joined_rows = list(
         (
             await session.execute(
                 select(
-                    Lesson.id,
-                    Lesson.section_id,
-                    Lesson.slug,
-                    Lesson.title,
-                    Lesson.summary,
-                    Lesson.difficulty,
-                    Lesson.estimated_minutes,
-                    Lesson.sort_order,
-                    Lesson.is_required,
-                    Lesson.is_public,
-                    Lesson.has_interactive_demo,
-                    Lesson.topics,
+                    Section,
+                    Lesson.id.label("lesson_id"),
+                    Lesson.slug.label("lesson_slug"),
+                    Lesson.title.label("lesson_title"),
+                    Lesson.summary.label("lesson_summary"),
+                    Lesson.difficulty.label("lesson_difficulty"),
+                    Lesson.estimated_minutes.label("lesson_minutes"),
+                    Lesson.sort_order.label("lesson_sort_order"),
+                    Lesson.is_required.label("lesson_is_required"),
+                    Lesson.is_public.label("lesson_is_public"),
+                    Lesson.has_interactive_demo.label("lesson_has_demo"),
+                    Lesson.topics.label("lesson_topics"),
                 )
-                .where(
-                    Lesson.course_id == course.id,
-                    *_eligible_lesson_filters(),
+                .select_from(Section)
+                .outerjoin(
+                    Lesson,
+                    and_(
+                        Lesson.section_id == Section.id,
+                        Lesson.course_id == course.id,
+                        *_eligible_lesson_filters(),
+                    ),
                 )
-                .order_by(Lesson.sort_order.asc(), Lesson.id.asc())
+                .where(Section.course_id == course.id, *_eligible_section_filters())
+                .order_by(
+                    Section.sort_order.asc(),
+                    Section.id.asc(),
+                    Lesson.sort_order.asc(),
+                    Lesson.id.asc(),
+                )
             )
         ).all()
     )
 
-    lessons_by_section: dict[str, list[LessonSummary]] = {s.id: [] for s in sections}
+    sections_map: dict[str, Section] = {}
+    lessons_by_section: dict[str, list[LessonSummary]] = {}
     lesson_count = 0
     required_count = 0
-    for row in lesson_rows:
-        if row.section_id not in lessons_by_section:
-            continue
-        lessons_by_section[row.section_id].append(
-            LessonSummary(
-                id=row.id,
-                slug=row.slug,
-                title=row.title,
-                summary=row.summary,
-                difficulty=_as_difficulty(row.difficulty),
-                estimated_minutes=row.estimated_minutes,
-                sort_order=row.sort_order,
-                is_required=row.is_required,
-                is_public=row.is_public,
-                has_interactive_demo=row.has_interactive_demo,
-                topics=list(row.topics),
+    for row in joined_rows:
+        sec = row.Section
+        if sec.id not in sections_map:
+            sections_map[sec.id] = sec
+            lessons_by_section[sec.id] = []
+        if row.lesson_id is not None:
+            lessons_by_section[sec.id].append(
+                LessonSummary(
+                    id=row.lesson_id,
+                    slug=row.lesson_slug,
+                    title=row.lesson_title,
+                    summary=row.lesson_summary,
+                    difficulty=_as_difficulty(row.lesson_difficulty),
+                    estimated_minutes=row.lesson_minutes,
+                    sort_order=row.lesson_sort_order,
+                    is_required=row.lesson_is_required,
+                    is_public=row.lesson_is_public,
+                    has_interactive_demo=row.lesson_has_demo,
+                    topics=list(row.lesson_topics),
+                )
             )
-        )
-        lesson_count += 1
-        if row.is_required:
-            required_count += 1
+            lesson_count += 1
+            if row.lesson_is_required:
+                required_count += 1
 
-    return CourseDetailData(
+    detail = CourseDetailData(
         id=course.id,
         slug=course.slug,
         title=course.title,
@@ -311,10 +394,12 @@ async def get_published_course_detail(
                 sort_order=s.sort_order,
                 lessons=lessons_by_section[s.id],
             )
-            for s in sections
+            for s in sections_map.values()
             if lessons_by_section[s.id]
         ],
     )
+    _cache_set(cache_key, detail, cache_ttl_seconds)
+    return detail
 
 
 async def get_published_lesson_detail(
@@ -322,6 +407,7 @@ async def get_published_lesson_detail(
     lesson_ref: str,
     *,
     course_ref: str | None = None,
+    cache_ttl_seconds: float = 0.0,
 ) -> LessonDetailData:
     """Return one active published public lesson plus neighboring published prev/next links.
 
@@ -331,6 +417,10 @@ async def get_published_lesson_detail(
     2. Otherwise resolve by `Lesson.slug` among eligible lessons. When `course_ref` is
        omitted and multiple published courses share the slug, fail 409 `LESSON_SLUG_AMBIGUOUS`.
     """
+    cache_key = (_session_cache_scope(session), "lesson", lesson_ref, course_ref or "")
+    cached = _cache_get(cache_key, cache_ttl_seconds)
+    if cached is not None:
+        return cached  # type: ignore[no-any-return]
     target_course: Course | None = None
     if course_ref:
         target_course = await _resolve_eligible_course(session, course_ref)
@@ -430,7 +520,7 @@ async def get_published_lesson_detail(
         n = nav_rows[idx + 1]
         next_ref = LessonNavRef(id=n.id, slug=n.slug, title=n.title, section_title=n.section_title)
 
-    return LessonDetailData(
+    detail = LessonDetailData(
         id=lesson.id,
         slug=lesson.slug,
         title=lesson.title,
@@ -461,6 +551,8 @@ async def get_published_lesson_detail(
         previous_lesson=prev_ref,
         next_lesson=next_ref,
     )
+    _cache_set(cache_key, detail, cache_ttl_seconds)
+    return detail
 
 
 async def set_lesson_completion(
@@ -591,19 +683,7 @@ async def get_user_progress(
     *,
     user_id: UUID,
 ) -> UserProgressData:
-    """Compute authoritative learner progress totals over the active published curriculum."""
-    courses = list(
-        (
-            await session.execute(
-                select(Course)
-                .where(*_eligible_course_filters())
-                .order_by(Course.sort_order.asc(), Course.id.asc())
-            )
-        )
-        .scalars()
-        .all()
-    )
-
+    """Compute authoritative learner progress totals using 2 total DB round-trips."""
     all_completed_ids = set(
         (
             await session.execute(
@@ -614,7 +694,42 @@ async def get_user_progress(
         .all()
     )
 
-    if not courses:
+    curriculum_rows = list(
+        (
+            await session.execute(
+                select(
+                    Course,
+                    Lesson.id.label("lesson_id"),
+                    Lesson.slug.label("lesson_slug"),
+                    Lesson.title.label("lesson_title"),
+                    Lesson.is_required.label("lesson_is_required"),
+                )
+                .select_from(Course)
+                .outerjoin(
+                    Section,
+                    and_(Section.course_id == Course.id, *_eligible_section_filters()),
+                )
+                .outerjoin(
+                    Lesson,
+                    and_(
+                        Lesson.section_id == Section.id,
+                        Lesson.course_id == Course.id,
+                        *_eligible_lesson_filters(),
+                    ),
+                )
+                .where(*_eligible_course_filters())
+                .order_by(
+                    Course.sort_order.asc(),
+                    Course.id.asc(),
+                    Section.sort_order.asc(),
+                    Lesson.sort_order.asc(),
+                    Lesson.id.asc(),
+                )
+            )
+        ).all()
+    )
+
+    if not curriculum_rows:
         return UserProgressData(
             completed_lessons_count=0,
             total_lessons_count=0,
@@ -627,42 +742,22 @@ async def get_user_progress(
             courses=[],
         )
 
-    course_ids = [c.id for c in courses]
-    active_lessons = list(
-        (
-            await session.execute(
-                select(
-                    Lesson.id,
-                    Lesson.course_id,
-                    Lesson.slug,
-                    Lesson.title,
-                    Lesson.is_required,
-                    Section.sort_order.label("section_order"),
-                    Lesson.sort_order.label("lesson_order"),
-                )
-                .join(Section, Section.id == Lesson.section_id)
-                .where(
-                    Lesson.course_id.in_(course_ids),
-                    *_eligible_lesson_filters(),
-                    *_eligible_section_filters(),
-                )
-                .order_by(
-                    Lesson.course_id.asc(),
-                    Section.sort_order.asc(),
-                    Lesson.sort_order.asc(),
-                    Lesson.id.asc(),
-                )
+    courses: list[Course] = []
+    lessons_by_course: dict[str, list[tuple[str, str, str, bool]]] = {}
+    active_lesson_id_set: set[str] = set()
+    for row in curriculum_rows:
+        course = row.Course
+        if course.id not in lessons_by_course:
+            courses.append(course)
+            lessons_by_course[course.id] = []
+        if row.lesson_id is not None:
+            active_lesson_id_set.add(row.lesson_id)
+            lessons_by_course[course.id].append(
+                (row.lesson_id, row.lesson_slug, row.lesson_title, bool(row.lesson_is_required))
             )
-        ).all()
-    )
 
-    active_lesson_id_set = {row.id for row in active_lessons}
     active_completed_ids = sorted(all_completed_ids & active_lesson_id_set)
     historical_completed_count = len(all_completed_ids - active_lesson_id_set)
-
-    lessons_by_course: dict[str, list[tuple[str, str, str, bool]]] = {c.id: [] for c in courses}
-    for row in active_lessons:
-        lessons_by_course[row.course_id].append((row.id, row.slug, row.title, row.is_required))
 
     course_summaries: list[CourseProgressSummary] = []
     total_lessons_all = 0

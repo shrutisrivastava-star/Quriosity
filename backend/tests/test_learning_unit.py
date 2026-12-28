@@ -19,7 +19,12 @@ from app.services.curriculum_sync import (
     CurriculumValidationError,
     load_and_validate_curriculum,
 )
-from app.services.learning_service import _compute_course_completed
+from app.services.learning_service import (
+    _cache_get,
+    _cache_set,
+    _compute_course_completed,
+    invalidate_public_curriculum_cache,
+)
 
 
 def test_real_repository_curriculum_validates_with_exact_counts() -> None:
@@ -217,3 +222,30 @@ def test_protected_learning_endpoints_require_authentication() -> None:
         r_comp = client.put("/api/v1/lessons/lesson-qc-understanding-qubits/completion")
         assert r_comp.status_code == 401
         assert r_comp.json()["error"]["code"] == "AUTH_TOKEN_MISSING"
+
+
+def test_public_curriculum_cache_hit_ttl_isolation_and_invalidation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    invalidate_public_curriculum_cache()
+    now = 100.0
+    monkeypatch.setattr("app.services.learning_service.time.monotonic", lambda: now)
+
+    key_a = (1, "courses", "", "")
+    key_b = (2, "courses", "", "")
+    assert _cache_get(key_a, ttl_seconds=60.0) is None
+
+    _cache_set(key_a, {"v": "a"}, ttl_seconds=60.0)
+    assert _cache_get(key_a, ttl_seconds=60.0) == {"v": "a"}
+    assert _cache_get(key_b, ttl_seconds=60.0) is None
+    # Disabled cache (ttl <= 0) never serves stale entries.
+    assert _cache_get(key_a, ttl_seconds=0.0) is None
+
+    # Explicit invalidation removes cached payloads immediately.
+    invalidate_public_curriculum_cache()
+    assert _cache_get(key_a, ttl_seconds=60.0) is None
+
+    # Expired TTL entries evict cleanly.
+    _cache_set(key_a, {"v": "a2"}, ttl_seconds=30.0)
+    now = 131.0
+    assert _cache_get(key_a, ttl_seconds=30.0) is None
