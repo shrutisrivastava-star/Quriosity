@@ -12,6 +12,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import delete, select
+from tests.test_database import ALEMBIC_INI_PATH, BACKEND_DIR, _validate_disposable_migration_target
 
 from app.core.config import Settings
 from app.core.security import hash_password
@@ -24,7 +25,6 @@ from app.services.learning_service import (
     get_user_progress,
     list_published_courses,
 )
-from tests.test_database import ALEMBIC_INI_PATH, BACKEND_DIR, _validate_disposable_migration_target
 
 
 def _write_temp_bundle(
@@ -188,7 +188,7 @@ def test_curriculum_lifecycle_guard_rejects_neon_and_persistent_env(
             "postgresql://user:pass@ep-test.us-east-2.aws.neon.tech/neondb?sslmode=require",
             empty_settings,
         )
-    with pytest.raises(pytest.fail.Exception, match="env.TEST_DATABASE_URL_DIRECT"):
+    with pytest.raises(pytest.fail.Exception, match="TEST_DATABASE_URL_DIRECT"):
         _validate_disposable_migration_target(
             "postgresql://other:pass@127.0.0.1/quriosity_persistent_test",
             empty_settings,
@@ -204,7 +204,8 @@ async def test_curriculum_section_lifecycle_and_progress_preservation(
     """Full disposable PostgreSQL lifecycle test across section removal, move, and restore."""
     if os.getenv("QURIOSITY_ALLOW_DESTRUCTIVE_MIGRATION_TESTS", "").lower() != "true":
         pytest.skip(
-            "Curriculum lifecycle DB test requires QURIOSITY_ALLOW_DESTRUCTIVE_MIGRATION_TESTS=true."
+            "Curriculum lifecycle DB test requires "
+            "QURIOSITY_ALLOW_DESTRUCTIVE_MIGRATION_TESTS=true."
         )
 
     raw_disposable = os.getenv("DISPOSABLE_MIGRATION_DATABASE_URL", "").strip()
