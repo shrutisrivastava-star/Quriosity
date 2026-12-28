@@ -85,6 +85,7 @@ async function main() {
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
+    page.setDefaultNavigationTimeout(60000);
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
@@ -413,6 +414,7 @@ async function main() {
       });
 
       const pPage = await pCtx.newPage();
+      pPage.setDefaultNavigationTimeout(60000);
       await pPage.goto(`${PREVIEW_URL}/learn`, { waitUntil: 'networkidle' });
       await pPage.getByRole('heading', { name: 'Quantum Computing Fundamentals' }).waitFor({
         timeout: 15000,

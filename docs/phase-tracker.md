@@ -108,8 +108,8 @@ Deliver a responsive quantum learning and experimentation platform that supports
 
 **In scope**
 
-- [x] Define stable course, section, and lesson identifiers. *(Evidence: `curriculum/manifest.json`, `backend/app/db/models.py`, `20261227_0003_curriculum_and_progress.py`)*
-- [x] Implement curriculum content structure and publication status. *(Evidence: `backend/app/schemas/curriculum_content.py`, `backend/app/services/curriculum_sync.py`, `backend/app/cli/sync_curriculum.py`, `docs/curriculum-authoring.md`)*
+- [x] Define stable course, section, and lesson identifiers. *(Evidence: `curriculum/manifest.json`, `backend/app/db/models.py`, `20261227_0003_curriculum_and_progress.py`, `20261228_0004_section_is_retired.py`)*
+- [x] Implement curriculum content structure and publication status. *(Evidence: `backend/app/schemas/curriculum_content.py`, `backend/app/services/curriculum_sync.py`, `backend/app/cli/sync_curriculum.py`, `docs/curriculum-authoring.md`; rejects non-public published lessons & retires omitted sections via `sections.is_retired`)*
 - [x] Add beginner, intermediate, and advanced course/lesson content outline. *(Evidence: 3 courses, 6 sections, 16 lessons under `curriculum/courses/`)*
 - [x] Implement course catalogue and course overview pages. *(Evidence: `CourseCataloguePage.tsx`, `CourseOverviewPage.tsx`, `/learn`, `/learn/:courseSlug`)*
 - [x] Implement lesson viewer and previous/next navigation. *(Evidence: `LessonReaderPage.tsx`, `/learn/:courseSlug/:lessonSlug`)*
@@ -118,7 +118,7 @@ Deliver a responsive quantum learning and experimentation platform that supports
 - [x] Support public reading of designated lessons. *(Evidence: `GET /api/v1/courses`, `/courses/{id}`, `/lessons/{id}` public; sign-in return URL on completion CTA)*
 - [x] Add authenticated lesson completion action and persistence. *(Evidence: `PUT /api/v1/lessons/{id}/completion` with PostgreSQL `ON CONFLICT DO NOTHING`)*
 - [x] Derive course completion from required lesson completion. *(Evidence: `learning_service.py`, `zero_required_course_rule`, optional/retired/new-required tests)*
-- [x] Test lesson/course totals and behavior when curriculum content changes. *(Evidence: `test_learning_unit.py`, `test_learning_integration.py`, `learningAcademy.test.tsx`, `quantumDemoMath.test.ts`)*
+- [x] Test lesson/course totals and behavior when curriculum content changes. *(Evidence: `test_learning_unit.py`, `test_learning_integration.py`, `test_curriculum_lifecycle.py`, `learningAcademy.test.tsx`, `quantumDemoMath.test.ts`; isolated disposable `curriculum_lifecycle` marker, ambiguous slug `409`/ID-only completion, section `is_retired` & non-empty section counts, and public curriculum cache/single-query latency optimizations verified)*
 
 **Exit criteria**
 

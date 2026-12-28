@@ -28,7 +28,9 @@ curriculum/
 
 - Every course, section, and lesson carries an immutable lowercase kebab-case `id` (e.g., `course-qc-fundamentals`, `sec-qc-foundations`, `lesson-qc-superposition`).
 - Display `title` and URL `slug` values may be updated without breaking existing `lesson_completions` records, because completions reference `lessons.id` via foreign key with `ON DELETE RESTRICT`.
-- Curriculum sync **never deletes** courses or lessons from PostgreSQL. Entities omitted from a new curriculum manifest are retired (`is_published = false`, `is_retired = true`), preserving historical completion records while keeping retired content inaccessible through public routes and excluded from active published totals.
+- Curriculum sync **never deletes** courses, sections, or lessons from PostgreSQL. Entities omitted from a new curriculum manifest are retired (`is_published = false`, `is_retired = true`), preserving historical completion records while keeping retired content inaccessible through public routes and excluded from active published totals.
+- **Strict Phase 1 Public Visibility Policy:** All Phase 1 curriculum content is designated public learning material (`is_published = true`, `is_retired = false`, `is_public = true`). Curriculum validation rejects unsupported combinations (`is_published = true` with `is_public = false`, or published lessons under an unpublished section), and all public read/navigation/progress queries enforce `is_published = true AND is_retired = false AND is_public = true` across course, section, and lesson tiers.
+- **Section Lifecycle & Catalogue Counts:** Omitted sections are marked `is_published = false, is_retired = true` during sync, and catalogue `section_count` counts distinct active eligible sections containing at least one eligible lesson (`catalogue.section_count == len(overview.sections)`).
 
 ## 3. Typed Content Blocks (No Raw HTML or Dynamic JS)
 
@@ -86,16 +88,22 @@ Curriculum synchronization **never** runs automatically on application startup. 
 
 Re-running sync against unchanged files produces `+0/~0/=16/r0` (zero duplicates, zero writes).
 
+### Automated Verification Markers
+
+- Default `pytest` executes strictly offline unit tests (`not db_integration and not destructive_migration and not curriculum_lifecycle`).
+- `-m db_integration` runs non-destructive live Neon integration checks on `TEST_DATABASE_URL` without modifying persistent curriculum rows.
+- `-m curriculum_lifecycle` runs an end-to-end 8-step sync/retire/move/restore integration lifecycle strictly against an isolated disposable PostgreSQL instance (`DISPOSABLE_TEST_DATABASE_URL`), guarded identically to `-m destructive_migration` and run in CI on an ephemeral `postgres:16-alpine` service.
+
 ## 6. API Contracts (`/api/v1`)
 
 All endpoints return the standard `ApiResponse[T]` envelope (`{ data, meta: { request_id, timestamp }, error }`):
 
 | Method & Path | Auth | Behavior |
 |---|---|---|
-| `GET /api/v1/courses` | Public | Lists active published courses (supports `?difficulty=` and `?q=`; excludes lesson bodies) |
-| `GET /api/v1/courses/{course_id}` | Public | Course overview with ordered sections & lesson summaries (resolves stable ID or slug; 404 if unpublished/retired) |
-| `GET /api/v1/lessons/{lesson_id}` | Public | Full published lesson + `previous_lesson`/`next_lesson` links (optional `?course=` disambiguator; 404 if unpublished/retired) |
-| `PUT /api/v1/lessons/{lesson_id}/completion` | Bearer JWT | Idempotently marks (`completed: true`, default) or unmarks (`completed: false`) the session user's lesson; returns derived course completion |
+| `GET /api/v1/courses` | Public | `Cache-Control: public, max-age=60, stale-while-revalidate=120`. Lists active published courses (supports `?difficulty=` and `?q=`; excludes lesson bodies) backed by engine-scoped bounded TTL cache (`CURRICULUM_CACHE_TTL_SECONDS=60.0`) invalidated automatically on non-dry-run sync. |
+| `GET /api/v1/courses/{course_id}` | Public | Course overview with ordered eligible sections & lesson summaries (resolves canonical ID first, then slug; 404 if unpublished/retired/ineligible). |
+| `GET /api/v1/lessons/{lesson_id}` | Public | Full published lesson + `previous_lesson`/`next_lesson` links (optional `?course=` disambiguator; resolves canonical `lessons.id` first -> `404` if ineligible/mismatched course; resolves `lessons.slug` and returns `409 LESSON_SLUG_AMBIGUOUS` when unqualified across multiple courses). |
+| `PUT /api/v1/lessons/{lesson_id}/completion` | Bearer JWT | Strictly requires canonical `lessons.id` (plus optional `?course=`; rejects slugs or ineligible lessons with `404`); idempotently marks (`completed: true`, default) or unmarks (`completed: false`) the session user's lesson and returns derived course completion. |
 | `GET /api/v1/me/progress` | Bearer JWT | Returns active published lesson/course totals, `historical_completed_count`, `completed_lesson_ids`, and per-course summaries |
 
 ## 7. Interactive Demonstrations (Illustrative Only)
