@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import status
@@ -27,6 +28,25 @@ from app.schemas.learning import (
     SectionDetail,
     UserProgressData,
 )
+
+
+def _eligible_course_filters() -> tuple[Any, ...]:
+    """Courses visible in the public Learning Academy."""
+    return (Course.is_published.is_(True), Course.is_retired.is_(False))
+
+
+def _eligible_section_filters() -> tuple[Any, ...]:
+    """Sections visible in the public Learning Academy."""
+    return (Section.is_published.is_(True),)
+
+
+def _eligible_lesson_filters() -> tuple[Any, ...]:
+    """Lessons visible in the public Learning Academy (published, active, public)."""
+    return (
+        Lesson.is_published.is_(True),
+        Lesson.is_retired.is_(False),
+        Lesson.is_public.is_(True),
+    )
 
 
 def _as_difficulty(value: str) -> DifficultyLevel:
@@ -56,7 +76,7 @@ async def list_published_courses(
 
     course_stmt = (
         select(Course)
-        .where(Course.is_published.is_(True), Course.is_retired.is_(False))
+        .where(*_eligible_course_filters())
         .order_by(Course.sort_order.asc(), Course.id.asc())
     )
     all_courses = list((await session.execute(course_stmt)).scalars().all())
@@ -73,7 +93,7 @@ async def list_published_courses(
 
     section_stmt = (
         select(Section.id, Section.course_id, Section.sort_order)
-        .where(Section.course_id.in_(course_ids), Section.is_published.is_(True))
+        .where(Section.course_id.in_(course_ids), *_eligible_section_filters())
         .order_by(Section.course_id.asc(), Section.sort_order.asc())
     )
     section_rows = list((await session.execute(section_stmt)).all())
@@ -94,8 +114,7 @@ async def list_published_courses(
         Lesson.has_interactive_demo,
     ).where(
         Lesson.course_id.in_(course_ids),
-        Lesson.is_published.is_(True),
-        Lesson.is_retired.is_(False),
+        *_eligible_lesson_filters(),
     )
     lesson_rows = list((await session.execute(lesson_stmt)).all())
 
@@ -177,8 +196,7 @@ async def get_published_course_detail(
     """Return an active published course with ordered sections and lesson summaries."""
     course_stmt = select(Course).where(
         or_(Course.id == course_ref, Course.slug == course_ref),
-        Course.is_published.is_(True),
-        Course.is_retired.is_(False),
+        *_eligible_course_filters(),
     )
     course = (await session.execute(course_stmt)).scalar_one_or_none()
     if course is None:
@@ -192,7 +210,7 @@ async def get_published_course_detail(
         (
             await session.execute(
                 select(Section)
-                .where(Section.course_id == course.id, Section.is_published.is_(True))
+                .where(Section.course_id == course.id, *_eligible_section_filters())
                 .order_by(Section.sort_order.asc(), Section.id.asc())
             )
         )
@@ -219,8 +237,7 @@ async def get_published_course_detail(
                 )
                 .where(
                     Lesson.course_id == course.id,
-                    Lesson.is_published.is_(True),
-                    Lesson.is_retired.is_(False),
+                    *_eligible_lesson_filters(),
                 )
                 .order_by(Lesson.sort_order.asc(), Lesson.id.asc())
             )
@@ -295,11 +312,9 @@ async def get_published_lesson_detail(
         .join(Section, Section.id == Lesson.section_id)
         .where(
             or_(Lesson.id == lesson_ref, Lesson.slug == lesson_ref),
-            Lesson.is_published.is_(True),
-            Lesson.is_retired.is_(False),
-            Course.is_published.is_(True),
-            Course.is_retired.is_(False),
-            Section.is_published.is_(True),
+            *_eligible_lesson_filters(),
+            *_eligible_course_filters(),
+            *_eligible_section_filters(),
         )
     )
     if course_ref:
@@ -328,9 +343,8 @@ async def get_published_lesson_detail(
         .join(Section, Section.id == Lesson.section_id)
         .where(
             Lesson.course_id == course.id,
-            Lesson.is_published.is_(True),
-            Lesson.is_retired.is_(False),
-            Section.is_published.is_(True),
+            *_eligible_lesson_filters(),
+            *_eligible_section_filters(),
         )
         .order_by(Section.sort_order.asc(), Lesson.sort_order.asc(), Lesson.id.asc())
     )
@@ -393,11 +407,9 @@ async def set_lesson_completion(
         .join(Section, Section.id == Lesson.section_id)
         .where(
             or_(Lesson.id == lesson_ref, Lesson.slug == lesson_ref),
-            Lesson.is_published.is_(True),
-            Lesson.is_retired.is_(False),
-            Course.is_published.is_(True),
-            Course.is_retired.is_(False),
-            Section.is_published.is_(True),
+            *_eligible_lesson_filters(),
+            *_eligible_course_filters(),
+            *_eligible_section_filters(),
         )
     )
     row = (await session.execute(stmt)).first()
@@ -441,7 +453,7 @@ async def set_lesson_completion(
             )
         )
 
-    # Recompute derived course completion strictly from active published required lessons.
+    # Recompute derived course completion strictly from active published public required lessons.
     req_rows = list(
         (
             await session.execute(
@@ -449,10 +461,9 @@ async def set_lesson_completion(
                 .join(Section, Section.id == Lesson.section_id)
                 .where(
                     Lesson.course_id == course.id,
-                    Lesson.is_published.is_(True),
-                    Lesson.is_retired.is_(False),
+                    *_eligible_lesson_filters(),
                     Lesson.is_required.is_(True),
-                    Section.is_published.is_(True),
+                    *_eligible_section_filters(),
                 )
             )
         )
@@ -504,7 +515,7 @@ async def get_user_progress(
         (
             await session.execute(
                 select(Course)
-                .where(Course.is_published.is_(True), Course.is_retired.is_(False))
+                .where(*_eligible_course_filters())
                 .order_by(Course.sort_order.asc(), Course.id.asc())
             )
         )
@@ -551,9 +562,8 @@ async def get_user_progress(
                 .join(Section, Section.id == Lesson.section_id)
                 .where(
                     Lesson.course_id.in_(course_ids),
-                    Lesson.is_published.is_(True),
-                    Lesson.is_retired.is_(False),
-                    Section.is_published.is_(True),
+                    *_eligible_lesson_filters(),
+                    *_eligible_section_filters(),
                 )
                 .order_by(
                     Lesson.course_id.asc(),

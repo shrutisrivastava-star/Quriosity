@@ -219,10 +219,22 @@ def load_and_validate_curriculum(
                 if lesson_def.is_published and lesson_def.is_retired:
                     errors.append(f"Lesson {lesson_def.id!r} cannot be both published and retired.")
 
+                if lesson_def.is_published and not lesson_def.is_public:
+                    errors.append(
+                        f"Lesson {lesson_def.id!r} is published with is_public=false, which is "
+                        "unsupported in Phase 1 (only designated public lessons may be published)."
+                    )
+
                 if lesson_def.is_published and not course_def.is_published:
                     errors.append(
                         f"Lesson {lesson_def.id!r} is published inside "
                         f"unpublished course {course_def.id!r}."
+                    )
+
+                if lesson_def.is_published and not section_def.is_published:
+                    errors.append(
+                        f"Lesson {lesson_def.id!r} is published inside "
+                        f"unpublished section {section_def.id!r}."
                     )
 
                 serialized_blocks = [

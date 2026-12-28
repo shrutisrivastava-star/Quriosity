@@ -41,14 +41,20 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
     user_b_email = f"p1-b-{run_id}@example.com"
     temp_course_id = f"course-p1-tmp-{run_id}"
     temp_sec_id = f"sec-p1-tmp-{run_id}"
+    temp_unpub_sec_id = f"sec-p1-unpub-{run_id}"
     temp_req_id = f"lesson-p1-req-{run_id}"
     temp_opt_id = f"lesson-p1-opt-{run_id}"
+    temp_nonpublic_id = f"lesson-p1-nonpub-{run_id}"
     temp_unpub_id = f"lesson-p1-unpub-{run_id}"
+    temp_unpub_sec_lesson_id = f"lesson-p1-unpubsec-{run_id}"
     temp_ret_id = f"lesson-p1-ret-{run_id}"
     temp_new_req_id = f"lesson-p1-newreq-{run_id}"
     temp_zero_course_id = f"course-p1-zero-{run_id}"
     temp_zero_sec_id = f"sec-p1-zero-{run_id}"
     temp_zero_opt_id = f"lesson-p1-zeroopt-{run_id}"
+    temp_unpub_course_id = f"course-p1-draft-{run_id}"
+    temp_unpub_course_sec_id = f"sec-p1-draft-{run_id}"
+    temp_unpub_course_lesson_id = f"lesson-p1-draftc-{run_id}"
 
     test_settings = Settings(
         _env_file=None,
@@ -65,54 +71,67 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
     created_user_ids: list[uuid.UUID] = []
 
     try:
-        # 1. Verify repeated curriculum sync is strictly idempotent.
+        # 1. Non-destructive dry-run sync check (never retires unrelated rows).
         bundle = load_and_validate_curriculum(DEFAULT_CURRICULUM_DIR)
         async with direct_factory() as s:
-            await sync_curriculum_to_db(s, bundle, dry_run=False)
-            await s.commit()
-        async with direct_factory() as s:
-            repeat = await sync_curriculum_to_db(s, bundle, dry_run=False)
-            await s.commit()
-            assert repeat.courses_created == 0
-            assert repeat.lessons_created == 0
-            assert repeat.lessons_updated == 0
-            assert repeat.unchanged_lessons == 16
+            dry = await sync_curriculum_to_db(s, bundle, dry_run=True)
+            await s.rollback()
+            assert dry.courses_created == 0
+            assert dry.courses_retired == 0
+            assert dry.lessons_created == 0
+            assert dry.lessons_retired == 0
+            assert dry.unchanged_lessons == 16
 
-        # 2. Seed isolated synthetic course/lessons to verify edge rules without altering real data.
+        # 2. Seed isolated synthetic courses/sections/lessons covering visibility & lifecycle rules.
         async with direct_factory() as s:
-            s.add(
-                Course(
-                    id=temp_course_id,
-                    slug=temp_course_id,
-                    title="Synthetic P1 Rule Test Course",
-                    description="Temporary test course.",
-                    difficulty="beginner",
-                    topics=["test-synthetic"],
-                    prerequisites=[],
-                    learning_outcomes=["Test rule verification."],
-                    estimated_minutes=10,
-                    sort_order=990,
-                    is_published=True,
-                    is_retired=False,
-                    curriculum_version="1.0.0",
-                )
-            )
-            s.add(
-                Course(
-                    id=temp_zero_course_id,
-                    slug=temp_zero_course_id,
-                    title="Synthetic Zero Required Course",
-                    description="Temporary zero-required course.",
-                    difficulty="beginner",
-                    topics=["test-synthetic"],
-                    prerequisites=[],
-                    learning_outcomes=["Test zero required rule."],
-                    estimated_minutes=5,
-                    sort_order=991,
-                    is_published=True,
-                    is_retired=False,
-                    curriculum_version="1.0.0",
-                )
+            s.add_all(
+                [
+                    Course(
+                        id=temp_course_id,
+                        slug=temp_course_id,
+                        title="Synthetic P1 Rule Test Course",
+                        description="Temporary test course.",
+                        difficulty="beginner",
+                        topics=["test-synthetic"],
+                        prerequisites=[],
+                        learning_outcomes=["Test rule verification."],
+                        estimated_minutes=10,
+                        sort_order=990,
+                        is_published=True,
+                        is_retired=False,
+                        curriculum_version="1.0.0",
+                    ),
+                    Course(
+                        id=temp_zero_course_id,
+                        slug=temp_zero_course_id,
+                        title="Synthetic Zero Required Course",
+                        description="Temporary zero-required course.",
+                        difficulty="beginner",
+                        topics=["test-synthetic"],
+                        prerequisites=[],
+                        learning_outcomes=["Test zero required rule."],
+                        estimated_minutes=5,
+                        sort_order=991,
+                        is_published=True,
+                        is_retired=False,
+                        curriculum_version="1.0.0",
+                    ),
+                    Course(
+                        id=temp_unpub_course_id,
+                        slug=temp_unpub_course_id,
+                        title="Synthetic Unpublished Course",
+                        description="Draft course must stay hidden.",
+                        difficulty="beginner",
+                        topics=["test-synthetic"],
+                        prerequisites=[],
+                        learning_outcomes=["Stay hidden."],
+                        estimated_minutes=5,
+                        sort_order=992,
+                        is_published=False,
+                        is_retired=False,
+                        curriculum_version="1.0.0",
+                    ),
+                ]
             )
             await s.flush()
             s.add_all(
@@ -126,10 +145,26 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         is_published=True,
                     ),
                     Section(
+                        id=temp_unpub_sec_id,
+                        course_id=temp_course_id,
+                        slug="sec-unpub",
+                        title="Hidden Section",
+                        sort_order=1,
+                        is_published=False,
+                    ),
+                    Section(
                         id=temp_zero_sec_id,
                         course_id=temp_zero_course_id,
                         slug="sec-zero",
                         title="Optional Only",
+                        sort_order=0,
+                        is_published=True,
+                    ),
+                    Section(
+                        id=temp_unpub_course_sec_id,
+                        course_id=temp_unpub_course_id,
+                        slug="sec-draft",
+                        title="Draft Course Section",
                         sort_order=0,
                         is_published=True,
                     ),
@@ -138,6 +173,27 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
             await s.flush()
             s.add_all(
                 [
+                    # sort_order=0 is non-public (published=True, retired=False, is_public=False)
+                    # verifying first_lesson_slug, nav, totals, and direct reads exclude it.
+                    Lesson(
+                        id=temp_nonpublic_id,
+                        course_id=temp_course_id,
+                        section_id=temp_sec_id,
+                        slug=temp_nonpublic_id,
+                        title="Restricted Non-Public Lesson",
+                        summary="Must never be exposed publicly.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=0,
+                        is_required=True,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=False,
+                        content_ref="synthetic/nonpub.json",
+                        content_blocks=[{"type": "paragraph", "text": "RESTRICTED NONPUBLIC"}],
+                        curriculum_version="1.0.0",
+                        content_hash="9" * 64,
+                    ),
                     Lesson(
                         id=temp_req_id,
                         course_id=temp_course_id,
@@ -147,7 +203,7 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         summary="Required test lesson.",
                         difficulty="beginner",
                         estimated_minutes=5,
-                        sort_order=0,
+                        sort_order=1,
                         is_required=True,
                         is_published=True,
                         is_retired=False,
@@ -156,25 +212,6 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         content_blocks=[{"type": "paragraph", "text": "Required body."}],
                         curriculum_version="1.0.0",
                         content_hash="0" * 64,
-                    ),
-                    Lesson(
-                        id=temp_opt_id,
-                        course_id=temp_course_id,
-                        section_id=temp_sec_id,
-                        slug=temp_opt_id,
-                        title="Optional Synthetic Lesson",
-                        summary="Optional test lesson.",
-                        difficulty="beginner",
-                        estimated_minutes=5,
-                        sort_order=1,
-                        is_required=False,
-                        is_published=True,
-                        is_retired=False,
-                        is_public=True,
-                        content_ref="synthetic/opt.json",
-                        content_blocks=[{"type": "paragraph", "text": "Optional body."}],
-                        curriculum_version="1.0.0",
-                        content_hash="1" * 64,
                     ),
                     Lesson(
                         id=temp_unpub_id,
@@ -189,11 +226,30 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         is_required=True,
                         is_published=False,
                         is_retired=False,
-                        is_public=False,
+                        is_public=True,
                         content_ref="synthetic/unpub.json",
                         content_blocks=[{"type": "paragraph", "text": "NEVER LEAK"}],
                         curriculum_version="1.0.0",
                         content_hash="2" * 64,
+                    ),
+                    Lesson(
+                        id=temp_opt_id,
+                        course_id=temp_course_id,
+                        section_id=temp_sec_id,
+                        slug=temp_opt_id,
+                        title="Optional Synthetic Lesson",
+                        summary="Optional test lesson.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=3,
+                        is_required=False,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=True,
+                        content_ref="synthetic/opt.json",
+                        content_blocks=[{"type": "paragraph", "text": "Optional body."}],
+                        curriculum_version="1.0.0",
+                        content_hash="1" * 64,
                     ),
                     Lesson(
                         id=temp_ret_id,
@@ -204,7 +260,7 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         summary="Retired lesson.",
                         difficulty="beginner",
                         estimated_minutes=5,
-                        sort_order=3,
+                        sort_order=4,
                         is_required=True,
                         is_published=False,
                         is_retired=True,
@@ -213,6 +269,25 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         content_blocks=[{"type": "paragraph", "text": "Retired."}],
                         curriculum_version="1.0.0",
                         content_hash="3" * 64,
+                    ),
+                    Lesson(
+                        id=temp_unpub_sec_lesson_id,
+                        course_id=temp_course_id,
+                        section_id=temp_unpub_sec_id,
+                        slug=temp_unpub_sec_lesson_id,
+                        title="Lesson in Unpublished Section",
+                        summary="Hidden by section.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=0,
+                        is_required=True,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=True,
+                        content_ref="synthetic/unpubsec.json",
+                        content_blocks=[{"type": "paragraph", "text": "HIDDEN SECTION"}],
+                        curriculum_version="1.0.0",
+                        content_hash="8" * 64,
                     ),
                     Lesson(
                         id=temp_zero_opt_id,
@@ -233,6 +308,25 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         curriculum_version="1.0.0",
                         content_hash="4" * 64,
                     ),
+                    Lesson(
+                        id=temp_unpub_course_lesson_id,
+                        course_id=temp_unpub_course_id,
+                        section_id=temp_unpub_course_sec_id,
+                        slug=temp_unpub_course_lesson_id,
+                        title="Lesson in Unpublished Course",
+                        summary="Hidden by course.",
+                        difficulty="beginner",
+                        estimated_minutes=5,
+                        sort_order=0,
+                        is_required=True,
+                        is_published=True,
+                        is_retired=False,
+                        is_public=True,
+                        content_ref="synthetic/draftc.json",
+                        content_blocks=[{"type": "paragraph", "text": "HIDDEN COURSE"}],
+                        curriculum_version="1.0.0",
+                        content_hash="7" * 64,
+                    ),
                 ]
             )
             await s.commit()
@@ -250,8 +344,14 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                 assert "quantum-systems-and-algorithms" in slugs
                 assert "advanced-quantum-computing" in slugs
                 assert "content_blocks" not in r_courses.text
+                # Non-public lesson at sort_order=0 must stay excluded from totals & start slug.
+                tmp_cat = next(c for c in courses_payload["courses"] if c["id"] == temp_course_id)
+                assert tmp_cat["lesson_count"] == 2
+                assert tmp_cat["required_lesson_count"] == 1
+                assert tmp_cat["first_lesson_slug"] == temp_req_id
+                assert all(c["id"] != temp_unpub_course_id for c in courses_payload["courses"])
 
-                # Public course detail excludes unpublished & retired lessons.
+                # Overview excludes non-public, unpublished, retired, and hidden-section lessons.
                 r_course = await client.get(f"/api/v1/courses/{temp_course_id}")
                 assert r_course.status_code == 200
                 returned_ids = {
@@ -259,10 +359,30 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                 }
                 assert returned_ids == {temp_req_id, temp_opt_id}
                 assert "NEVER LEAK" not in r_course.text
+                assert "RESTRICTED NONPUBLIC" not in r_course.text
+                assert "HIDDEN SECTION" not in r_course.text
 
-                # Direct access to unpublished or retired lessons returns 404.
+                # Prev/next navigation skips non-public (order=0) and unpublished (order=2).
+                r_req_detail = await client.get(
+                    f"/api/v1/lessons/{temp_req_id}", params={"course": temp_course_id}
+                )
+                assert r_req_detail.status_code == 200
+                assert r_req_detail.json()["data"]["previous_lesson"] is None
+                assert r_req_detail.json()["data"]["next_lesson"]["id"] == temp_opt_id
+
+                # Direct access to non-public, unpublished, retired, or hidden items returns 404.
+                assert (await client.get(f"/api/v1/lessons/{temp_nonpublic_id}")).status_code == 404
                 assert (await client.get(f"/api/v1/lessons/{temp_unpub_id}")).status_code == 404
                 assert (await client.get(f"/api/v1/lessons/{temp_ret_id}")).status_code == 404
+                assert (
+                    await client.get(f"/api/v1/lessons/{temp_unpub_sec_lesson_id}")
+                ).status_code == 404
+                assert (
+                    await client.get(f"/api/v1/lessons/{temp_unpub_course_lesson_id}")
+                ).status_code == 404
+                assert (
+                    await client.get(f"/api/v1/courses/{temp_unpub_course_id}")
+                ).status_code == 404
                 assert (await client.get("/api/v1/lessons/does-not-exist-xyz")).status_code == 404
 
                 # Reading a public lesson works without auth.
@@ -306,6 +426,19 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                 # Reading does NOT auto-complete.
                 prog_a0 = (await client.get("/api/v1/me/progress", headers=auth_a)).json()["data"]
                 assert prog_a0["completed_lessons_count"] == 0
+
+                # Completion attempts against non-public / unpublished / hidden lessons return 404.
+                for blocked_id in (
+                    temp_nonpublic_id,
+                    temp_unpub_id,
+                    temp_ret_id,
+                    temp_unpub_sec_lesson_id,
+                    temp_unpub_course_lesson_id,
+                ):
+                    r_blk = await client.put(
+                        f"/api/v1/lessons/{blocked_id}/completion", headers=auth_a
+                    )
+                    assert r_blk.status_code == 404
 
                 # Concurrent duplicate completion requests remain strictly idempotent.
                 r1, r2, r3 = await asyncio.gather(
@@ -431,17 +564,33 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         [
                             temp_req_id,
                             temp_opt_id,
+                            temp_nonpublic_id,
                             temp_unpub_id,
+                            temp_unpub_sec_lesson_id,
                             temp_ret_id,
                             temp_new_req_id,
                             temp_zero_opt_id,
+                            temp_unpub_course_lesson_id,
                         ]
                     )
                 )
             )
-            await s.execute(delete(Section).where(Section.id.in_([temp_sec_id, temp_zero_sec_id])))
             await s.execute(
-                delete(Course).where(Course.id.in_([temp_course_id, temp_zero_course_id]))
+                delete(Section).where(
+                    Section.id.in_(
+                        [
+                            temp_sec_id,
+                            temp_unpub_sec_id,
+                            temp_zero_sec_id,
+                            temp_unpub_course_sec_id,
+                        ]
+                    )
+                )
+            )
+            await s.execute(
+                delete(Course).where(
+                    Course.id.in_([temp_course_id, temp_zero_course_id, temp_unpub_course_id])
+                )
             )
             await s.commit()
         await direct_engine.dispose()

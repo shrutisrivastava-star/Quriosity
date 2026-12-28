@@ -184,6 +184,22 @@ def test_curriculum_validator_rejects_duplicates_invalid_refs_and_traversal(tmp_
     with pytest.raises(CurriculumValidationError, match="unpublished course"):
         load_and_validate_curriculum(root)
 
+    # Published non-public (is_public=false) lesson rejected in Phase 1.
+    course_data["is_published"] = True
+    course_path.write_text(json.dumps(course_data), encoding="utf-8")
+    lesson_data["is_public"] = False
+    lesson_path.write_text(json.dumps(lesson_data), encoding="utf-8")
+    with pytest.raises(CurriculumValidationError, match="is_public=false"):
+        load_and_validate_curriculum(root)
+
+    # Published lesson inside unpublished section rejected.
+    lesson_data["is_public"] = True
+    lesson_path.write_text(json.dumps(lesson_data), encoding="utf-8")
+    course_data["sections"][0]["is_published"] = False
+    course_path.write_text(json.dumps(course_data), encoding="utf-8")
+    with pytest.raises(CurriculumValidationError, match="unpublished section"):
+        load_and_validate_curriculum(root)
+
 
 def test_zero_required_lessons_course_is_never_falsely_completed() -> None:
     assert _compute_course_completed(completed_required_count=0, total_required_count=0) is False
