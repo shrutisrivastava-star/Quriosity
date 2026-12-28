@@ -545,6 +545,7 @@ def test_isolate_unit_env_preserves_persistent_vars_for_destructive_migration_ma
         return req
 
     assert should_preserve_db_env(make_request({"destructive_migration"})) is True
+    assert should_preserve_db_env(make_request({"curriculum_lifecycle"})) is True
     assert should_preserve_db_env(make_request({"db_integration"})) is True
     assert should_preserve_db_env(make_request(set())) is False
 

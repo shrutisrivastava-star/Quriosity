@@ -151,6 +151,9 @@ jobs:
       - name: Run destructive migration round-trip strictly on disposable CI DB
         run: pytest -v -m destructive_migration
 
+      - name: Run isolated curriculum lifecycle tests strictly on disposable CI DB
+        run: pytest -v -m curriculum_lifecycle
+
       - name: Upgrade ephemeral test database and run integration + concurrency suite
         env:
           TEST_DATABASE_URL: postgresql://quriosity_ci:ci_ephemeral_password@localhost:5432/quriosity_test_ci

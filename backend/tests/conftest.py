@@ -14,7 +14,7 @@ from app.main import create_app
 configure_windows_selector_event_loop()
 
 
-PRESERVED_DB_MARKERS = ("db_integration", "destructive_migration")
+PRESERVED_DB_MARKERS = ("db_integration", "destructive_migration", "curriculum_lifecycle")
 
 
 def should_preserve_db_env(request: pytest.FixtureRequest) -> bool:

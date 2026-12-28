@@ -7,12 +7,13 @@ requires-python = ">=3.13,<3.14"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-ra --strict-markers -m \"not db_integration and not destructive_migration\""
+addopts = "-ra --strict-markers -m \"not db_integration and not destructive_migration and not curriculum_lifecycle\""
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "db_integration: non-destructive integration tests requiring persistent TEST_DATABASE_URL / TEST_DATABASE_URL_DIRECT",
     "destructive_migration: destructive upgrade/downgrade round-trip tests permitted ONLY on explicitly verified non-Neon disposable PostgreSQL",
+    "curriculum_lifecycle: curriculum retirement/restoration lifecycle tests permitted ONLY on explicitly verified non-Neon disposable PostgreSQL",
 ]
 
 [tool.ruff]
