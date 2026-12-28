@@ -37,7 +37,7 @@ def _eligible_course_filters() -> tuple[Any, ...]:
 
 def _eligible_section_filters() -> tuple[Any, ...]:
     """Sections visible in the public Learning Academy."""
-    return (Section.is_published.is_(True),)
+    return (Section.is_published.is_(True), Section.is_retired.is_(False))
 
 
 def _eligible_lesson_filters() -> tuple[Any, ...]:
@@ -160,6 +160,9 @@ async def list_published_courses(
         lesson_count = len(ordered_lessons)
         required_count = sum(1 for item in ordered_lessons if item[4])
         demo_count = sum(1 for item in ordered_lessons if item[5])
+        # Count ONLY eligible sections that actually contain at least one eligible lesson
+        # so catalogue section_count matches course overview len(sections) unconditionally.
+        active_nonempty_section_count = len({item[1] for item in ordered_lessons})
         total_lessons_all += lesson_count
         total_required_all += required_count
 
@@ -190,7 +193,7 @@ async def list_published_courses(
                 prerequisites=list(course.prerequisites),
                 estimated_minutes=course.estimated_minutes,
                 sort_order=course.sort_order,
-                section_count=len(sections_by_course[course.id]),
+                section_count=active_nonempty_section_count,
                 lesson_count=lesson_count,
                 required_lesson_count=required_count,
                 interactive_demo_count=demo_count,
@@ -356,6 +359,7 @@ async def get_published_lesson_detail(
             and course.is_published
             and not course.is_retired
             and section.is_published
+            and not section.is_retired
         )
         if not is_eligible or (target_course is not None and course.id != target_course.id):
             raise AppError(

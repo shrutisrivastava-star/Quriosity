@@ -41,6 +41,7 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
     user_b_email = f"p1-b-{run_id}@example.com"
     temp_course_id = f"course-p1-tmp-{run_id}"
     temp_sec_id = f"sec-p1-tmp-{run_id}"
+    temp_empty_sec_id = f"sec-p1-empty-{run_id}"
     temp_unpub_sec_id = f"sec-p1-unpub-{run_id}"
     temp_req_id = f"lesson-p1-req-{run_id}"
     temp_opt_id = f"lesson-p1-opt-{run_id}"
@@ -182,11 +183,20 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         is_published=True,
                     ),
                     Section(
+                        id=temp_empty_sec_id,
+                        course_id=temp_course_id,
+                        slug="sec-empty-published",
+                        title="Published Section Without Eligible Lessons",
+                        sort_order=1,
+                        is_published=True,
+                        is_retired=False,
+                    ),
+                    Section(
                         id=temp_unpub_sec_id,
                         course_id=temp_course_id,
                         slug="sec-unpub",
                         title="Hidden Section",
-                        sort_order=1,
+                        sort_order=2,
                         is_published=False,
                     ),
                     Section(
@@ -439,12 +449,14 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                 tmp_cat = next(c for c in courses_payload["courses"] if c["id"] == temp_course_id)
                 assert tmp_cat["lesson_count"] == 2
                 assert tmp_cat["required_lesson_count"] == 1
+                assert tmp_cat["section_count"] == 1
                 assert tmp_cat["first_lesson_slug"] == temp_req_id
                 assert all(c["id"] != temp_unpub_course_id for c in courses_payload["courses"])
 
                 # Overview excludes non-public, unpublished, retired, and hidden-section lessons.
                 r_course = await client.get(f"/api/v1/courses/{temp_course_id}")
                 assert r_course.status_code == 200
+                assert len(r_course.json()["data"]["sections"]) == tmp_cat["section_count"]
                 returned_ids = {
                     ls["id"] for sec in r_course.json()["data"]["sections"] for ls in sec["lessons"]
                 }
@@ -717,6 +729,7 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                     Section.id.in_(
                         [
                             temp_sec_id,
+                            temp_empty_sec_id,
                             temp_unpub_sec_id,
                             temp_zero_sec_id,
                             temp_unpub_course_sec_id,

@@ -77,6 +77,7 @@ class SyncResult:
     courses_retired: int = 0
     sections_created: int = 0
     sections_updated: int = 0
+    sections_retired: int = 0
     lessons_created: int = 0
     lessons_updated: int = 0
     lessons_retired: int = 0
@@ -176,6 +177,9 @@ def load_and_validate_curriculum(
                 )
             seen_section_orders.add(section_def.sort_order)
 
+            if section_def.is_published and section_def.is_retired:
+                errors.append(f"Section {section_def.id!r} cannot be both published and retired.")
+
             seen_lesson_orders: set[int] = set()
 
             for lesson_rel in section_def.lessons:
@@ -231,10 +235,12 @@ def load_and_validate_curriculum(
                         f"unpublished course {course_def.id!r}."
                     )
 
-                if lesson_def.is_published and not section_def.is_published:
+                if lesson_def.is_published and (
+                    not section_def.is_published or section_def.is_retired
+                ):
                     errors.append(
                         f"Lesson {lesson_def.id!r} is published inside "
-                        f"unpublished section {section_def.id!r}."
+                        f"unpublished or retired section {section_def.id!r}."
                     )
 
                 serialized_blocks = [
@@ -342,6 +348,7 @@ async def sync_curriculum_to_db(
     }
 
     active_course_ids: set[str] = set()
+    active_section_ids: set[str] = set()
     active_lesson_ids: set[str] = set()
 
     # 3. Upsert courses, sections, and lessons by stable ID.
@@ -407,6 +414,7 @@ async def sync_curriculum_to_db(
             await session.flush()
 
         for sdef in cdef.sections:
+            active_section_ids.add(sdef.id)
             existing_section = existing_sections.get(sdef.id)
             if existing_section is None:
                 result.sections_created += 1
@@ -420,6 +428,7 @@ async def sync_curriculum_to_db(
                             description=sdef.description,
                             sort_order=sdef.sort_order,
                             is_published=sdef.is_published,
+                            is_retired=sdef.is_retired,
                         )
                     )
             else:
@@ -430,6 +439,7 @@ async def sync_curriculum_to_db(
                     or existing_section.description != sdef.description
                     or existing_section.sort_order != sdef.sort_order
                     or existing_section.is_published != sdef.is_published
+                    or existing_section.is_retired != sdef.is_retired
                 )
                 if changed:
                     result.sections_updated += 1
@@ -440,6 +450,7 @@ async def sync_curriculum_to_db(
                         existing_section.description = sdef.description
                         existing_section.sort_order = sdef.sort_order
                         existing_section.is_published = sdef.is_published
+                        existing_section.is_retired = sdef.is_retired
 
         if not dry_run:
             await session.flush()
@@ -483,8 +494,11 @@ async def sync_curriculum_to_db(
                     existing_lesson.content_hash != loaded_lesson.content_hash
                     or existing_lesson.curriculum_version != bundle.manifest.version
                     or existing_lesson.content_ref != loaded_lesson.content_ref
+                    or existing_lesson.course_id != ldef.course_id
+                    or existing_lesson.section_id != ldef.section_id
                     or existing_lesson.is_retired != ldef.is_retired
                     or existing_lesson.is_published != ldef.is_published
+                    or existing_lesson.is_public != ldef.is_public
                 )
                 if changed:
                     result.lessons_updated += 1
@@ -513,16 +527,29 @@ async def sync_curriculum_to_db(
                 else:
                     result.unchanged_lessons += 1
 
-    # 4. Retire omitted lessons and courses WITHOUT deleting rows (preserves completion history).
+    # 4. Retire omitted lessons, sections, and courses WITHOUT deleting rows.
     for lesson_id, existing_lesson in existing_lessons.items():
-        if lesson_id not in active_lesson_ids and not existing_lesson.is_retired:
+        if lesson_id not in active_lesson_ids and (
+            existing_lesson.is_published or not existing_lesson.is_retired
+        ):
             result.lessons_retired += 1
             if not dry_run:
                 existing_lesson.is_published = False
                 existing_lesson.is_retired = True
 
+    for section_id, existing_section in existing_sections.items():
+        if section_id not in active_section_ids and (
+            existing_section.is_published or not existing_section.is_retired
+        ):
+            result.sections_retired += 1
+            if not dry_run:
+                existing_section.is_published = False
+                existing_section.is_retired = True
+
     for course_id, existing_course in existing_courses.items():
-        if course_id not in active_course_ids and not existing_course.is_retired:
+        if course_id not in active_course_ids and (
+            existing_course.is_published or not existing_course.is_retired
+        ):
             result.courses_retired += 1
             if not dry_run:
                 existing_course.is_published = False

@@ -197,7 +197,7 @@ def test_curriculum_validator_rejects_duplicates_invalid_refs_and_traversal(tmp_
     lesson_path.write_text(json.dumps(lesson_data), encoding="utf-8")
     course_data["sections"][0]["is_published"] = False
     course_path.write_text(json.dumps(course_data), encoding="utf-8")
-    with pytest.raises(CurriculumValidationError, match="unpublished section"):
+    with pytest.raises(CurriculumValidationError, match="unpublished or retired section"):
         load_and_validate_curriculum(root)
 
 

@@ -75,7 +75,8 @@ async def _run_sync(
     print(
         f"[{mode}] v{result.version} (hash={result.content_hash[:12]}): "
         f"courses +{result.courses_created}/~{result.courses_updated}/r{result.courses_retired}, "
-        f"sections +{result.sections_created}/~{result.sections_updated}, "
+        f"sections +{result.sections_created}/~{result.sections_updated}/"
+        f"r{result.sections_retired}, "
         f"lessons +{result.lessons_created}/~{result.lessons_updated}/"
         f"={result.unchanged_lessons}/r{result.lessons_retired}."
     )

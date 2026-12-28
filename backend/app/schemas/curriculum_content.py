@@ -381,6 +381,7 @@ class SectionDefinition(BaseModel):
     description: str | None = Field(default=None, max_length=600)
     sort_order: int = Field(..., ge=0)
     is_published: bool = True
+    is_retired: bool = False
     lessons: list[str] = Field(..., min_length=1)
 
     @field_validator("id")
