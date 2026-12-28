@@ -1,3 +1,4 @@
+import katex from 'katex';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -382,5 +383,97 @@ describe('Learning Academy UI, KaTeX fallback, demos, and progress tracking', ()
 
     expect(await screen.findByText('5 / 16')).toBeInTheDocument();
     expect(screen.getByText('1 / 3')).toBeInTheDocument();
+  });
+
+  it('compiles every inline and display LaTeX expression across all 16 real curriculum lessons cleanly in KaTeX', () => {
+    interface CurriculumLessonFixture {
+      id: string;
+      summary: string;
+      learning_objectives: string[];
+      content_blocks: Array<{
+        type: string;
+        text?: string;
+        caption?: string;
+        latex?: string;
+        problem?: string;
+        conclusion?: string;
+        steps?: Array<{ explanation: string; latex?: string }>;
+        items?: unknown[];
+        points?: string[];
+      }>;
+    }
+
+    const lessonModules = import.meta.glob<CurriculumLessonFixture>(
+      '../../../curriculum/courses/*/lessons/*.json',
+      { eager: true, import: 'default' },
+    );
+
+    let lessonCount = 0;
+    let expressionCount = 0;
+    const inlineRe = /\\\((.+?)\\\)/gs;
+
+    const compileInline = (ctx: string, text?: string | null) => {
+      if (!text) return;
+      inlineRe.lastIndex = 0;
+      let match: RegExpExecArray | null = inlineRe.exec(text);
+      while (match !== null) {
+        expressionCount += 1;
+        expect(
+          () =>
+            katex.renderToString(match![1], {
+              displayMode: false,
+              throwOnError: true,
+              strict: 'error',
+              trust: false,
+            }),
+          ctx,
+        ).not.toThrow();
+        match = inlineRe.exec(text);
+      }
+    };
+
+    const compileDisplay = (ctx: string, latex?: string | null) => {
+      if (!latex) return;
+      expressionCount += 1;
+      expect(
+        () =>
+          katex.renderToString(latex, {
+            displayMode: true,
+            throwOnError: true,
+            strict: 'error',
+            trust: false,
+          }),
+        ctx,
+      ).not.toThrow();
+    };
+
+    for (const lessonDef of Object.values(lessonModules)) {
+      lessonCount += 1;
+      compileInline(`${lessonDef.id}.summary`, lessonDef.summary);
+      for (const obj of lessonDef.learning_objectives) {
+        compileInline(`${lessonDef.id}.objective`, obj);
+      }
+      for (const [idx, block] of lessonDef.content_blocks.entries()) {
+        const ctx = `${lessonDef.id}.block[${idx}](${block.type})`;
+        compileInline(ctx, block.text);
+        compileInline(ctx, block.caption);
+        compileDisplay(ctx, block.latex);
+        compileInline(ctx, block.problem);
+        compileInline(ctx, block.conclusion);
+        for (const step of block.steps ?? []) {
+          compileInline(ctx, step.explanation);
+          compileDisplay(ctx, step.latex);
+        }
+        for (const item of block.items ?? []) {
+          if (typeof item === 'string') compileInline(ctx, item);
+        }
+        for (const pt of block.points ?? []) {
+          compileInline(ctx, pt);
+        }
+      }
+    }
+
+    expect(lessonCount).toBe(16);
+    expect(expressionCount).toBeGreaterThanOrEqual(300);
   });
 });

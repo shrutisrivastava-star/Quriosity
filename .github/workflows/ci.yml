@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, develop]
   push:
-    branches: [main]
+    branches: [main, develop, 'feature/**']
 
 permissions:
   contents: read
@@ -223,3 +223,6 @@ jobs:
 
       - name: Run full Chromium multi-tab E2E verification
         run: python scripts/run_p0e_browser_e2e.py
+
+      - name: Run Phase 1 Learning Academy browser E2E verification
+        run: python scripts/run_p1_browser_e2e.py

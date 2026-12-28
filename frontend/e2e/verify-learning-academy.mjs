@@ -7,6 +7,8 @@ const require = createRequire(import.meta.url);
 const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 
 const BASE_URL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:5173';
+const PREVIEW_URL = process.env.E2E_PREVIEW_URL || '';
+const UNPUBLISHED_SLUG = process.env.E2E_UNPUBLISHED_LESSON_SLUG || '';
 const SCREENSHOT_DIR = path.resolve(
   process.env.E2E_SCREENSHOT_DIR ?? '../docs/reports/QUR-P1-001/screenshots',
 );
@@ -66,6 +68,7 @@ async function checkNoHorizontalOverflow(page, label, width) {
   console.log(
     `OVERFLOW [${label} @ ${width}px]: OK (${overflow.scrollWidth}/${overflow.clientWidth})`,
   );
+  return { label, width, scrollWidth: overflow.scrollWidth, clientWidth: overflow.clientWidth };
 }
 
 async function main() {
@@ -133,8 +136,10 @@ async function main() {
     await shot(page, '01-catalogue-1440x900.png');
     await runAxe(page, '/learn');
 
-    // 2. Search and filter check
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    // 2. Keyboard navigation + search/filter check
+    const advBtn = page.getByRole('button', { name: 'Advanced' });
+    await advBtn.focus();
+    await page.keyboard.press('Enter');
     await page.getByRole('heading', { name: 'Advanced Quantum Computing' }).waitFor();
     await page.getByRole('button', { name: 'All levels' }).click();
 
@@ -185,14 +190,39 @@ async function main() {
     await page.getByRole('button', { name: 'Mark lesson complete' }).waitFor({ timeout: 15000 });
     console.log('AUTH RETURN: Returned to original lesson after registration');
 
-    // 7. Mark lesson complete, refresh, verify persistence
+    // 7. Test completion network failure -> never marks complete -> recover cleanly
+    expectingSimulated503 = true;
+    await page.route('**/api/v1/lessons/**/completion', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: null,
+          meta: { request_id: 'e2e-comp-fail', timestamp: '2026-12-28T00:00:00Z' },
+          error: { code: 'DATABASE_UNAVAILABLE', message: 'Temporary save error.' },
+        }),
+      }),
+    );
+    await page.getByRole('button', { name: 'Mark lesson complete' }).click();
+    await page.getByText('Could not update completion').waitFor({ timeout: 10000 });
+    const stillIncomplete = await page
+      .getByRole('button', { name: 'Mark lesson complete' })
+      .isVisible();
+    if (!stillIncomplete) {
+      throw new Error('Lesson falsely appeared completed after failed PUT request!');
+    }
+    await page.unroute('**/api/v1/lessons/**/completion');
+    expectingSimulated503 = false;
+
+    // Mark lesson complete, refresh, verify persistence
     await page.getByRole('button', { name: 'Mark lesson complete' }).click();
     await page.getByRole('button', { name: 'Completed' }).waitFor({ timeout: 15000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, '04-lesson-completed-1440x900.png');
 
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Completed' }).waitFor({ timeout: 15000 });
-    console.log('PERSISTENCE: Lesson completion survived full browser refresh');
+    console.log('PERSISTENCE: Lesson completion failure stayed safe & completion survived refresh');
 
     // 8. Navigate to Fundamental Quantum Gates, test Gate Explorer H->Z->H, mark complete
     await page
@@ -208,6 +238,7 @@ async function main() {
     await page.getByText(/turned the invisible Z phase flip/i).waitFor();
     await page.getByRole('button', { name: 'Mark lesson complete' }).click();
     await page.getByRole('button', { name: 'Completed' }).waitFor({ timeout: 15000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, '05-gate-explorer-1440x900.png');
 
     // 9. Verify Bell state Entanglement demo
@@ -219,6 +250,7 @@ async function main() {
       .waitFor({ timeout: 20000 });
     await page.getByRole('button', { name: 'X⊗X' }).click();
     await page.getByRole('button', { name: '|Φ⁻⟩' }).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, '06-entanglement-demo-1440x900.png');
 
     // 10. Check Workspace totals (2 / 16 lessons, 0 / 3 courses)
@@ -241,6 +273,19 @@ async function main() {
     // 12. Verify cross-user isolation with fresh context (User B sees 0 / 16)
     const ctxB = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pageB = await ctxB.newPage();
+    pageB.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (!text.includes('401') && !text.includes('Failed to load resource')) {
+          consoleErrors.push(`[ctxB] ${text}`);
+        }
+      }
+    });
+    pageB.on('response', (res) => {
+      if (res.status() >= 500) {
+        failedRequests.push(`[ctxB] ${res.status()} ${res.url()}`);
+      }
+    });
     await pageB.goto(`${BASE_URL}/auth/register`, { waitUntil: 'networkidle' });
     await pageB.locator('input[name="displayName"]').fill('Phase One Learner B');
     await pageB.locator('input[name="email"]').fill(USER_B_EMAIL);
@@ -275,13 +320,28 @@ async function main() {
       .waitFor({ timeout: 15000 });
     console.log('RECOVERY: Recovered cleanly from simulated 503 outage');
 
-    // 14. Invalid lesson route shows clear 404 state
+    // 14. Invalid course, invalid lesson, and seeded unpublished lesson return clear 404 states
+    await page.goto(`${BASE_URL}/learn/does-not-exist-course-999`, {
+      waitUntil: 'networkidle',
+    });
+    await page.getByText('Course not found').waitFor({ timeout: 15000 });
+
     await page.goto(`${BASE_URL}/learn/quantum-computing-fundamentals/does-not-exist-999`, {
       waitUntil: 'networkidle',
     });
     await page.getByText('Lesson not found').waitFor({ timeout: 15000 });
 
-    // 15. Responsive viewport sweep (7 required widths)
+    if (UNPUBLISHED_SLUG) {
+      await page.goto(`${BASE_URL}/learn/quantum-computing-fundamentals/${UNPUBLISHED_SLUG}`, {
+        waitUntil: 'networkidle',
+      });
+      await page.getByText('Lesson not found').waitFor({ timeout: 15000 });
+      console.log(
+        `UNPUBLISHED: Confirmed unpublished lesson ${UNPUBLISHED_SLUG} is inaccessible (404)`,
+      );
+    }
+
+    // 15. Responsive viewport sweep (7 required widths) + mobile button visibility assertion
     const viewports = [
       { width: 1440, height: 900 },
       { width: 1280, height: 800 },
@@ -291,12 +351,14 @@ async function main() {
       { width: 375, height: 812 },
       { width: 320, height: 640 },
     ];
+    const overflowChecks = [];
     for (const vp of viewports) {
       await page.setViewportSize(vp);
       await page.goto(`${BASE_URL}/learn/quantum-computing-fundamentals/superposition`, {
         waitUntil: 'networkidle',
       });
-      await checkNoHorizontalOverflow(page, 'Superposition Lesson', vp.width);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      overflowChecks.push(await checkNoHorizontalOverflow(page, 'Superposition Lesson', vp.width));
       if (vp.width === 390) {
         await page.getByRole('button', { name: 'Lessons' }).click();
         await page.getByRole('dialog').waitFor();
@@ -304,6 +366,15 @@ async function main() {
         await page.keyboard.press('Escape');
       }
       if (vp.width === 320) {
+        const hideOutlineVisible = await page
+          .getByRole('button', { name: /Hide outline|Show outline/i })
+          .isVisible()
+          .catch(() => false);
+        if (hideOutlineVisible) {
+          throw new Error(
+            'Desktop outline toggle button must stay hidden on 320px mobile viewport.',
+          );
+        }
         await shot(page, '09-mobile-lesson-320x640.png');
       }
       if (vp.width === 768) {
@@ -314,9 +385,70 @@ async function main() {
     // 16. 200% zoom simulation on 1440x900 desktop (720px CSS viewport equivalent)
     await page.setViewportSize({ width: 720, height: 450 });
     await page.goto(`${BASE_URL}/learn`, { waitUntil: 'networkidle' });
-    await checkNoHorizontalOverflow(page, 'Catalogue 200% zoom eq.', 720);
+    overflowChecks.push(await checkNoHorizontalOverflow(page, 'Catalogue 200% zoom eq.', 720));
 
-    // 17. Check console/server errors
+    // 17. Production preview performance measurement on Learning Academy routes
+    const previewPerf = {};
+    if (PREVIEW_URL) {
+      const pCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await pCtx.addInitScript(() => {
+        window.__qP1Perf = { lcpMs: null, cls: 0, longTasks: 0 };
+        new PerformanceObserver((list) => {
+          const entries = list.getEntries();
+          const last = entries[entries.length - 1];
+          if (last) window.__qP1Perf.lcpMs = Math.round(last.startTime * 100) / 100;
+        }).observe({ type: 'largest-contentful-paint', buffered: true });
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) {
+            if (!e.hadRecentInput) window.__qP1Perf.cls += e.value;
+          }
+        }).observe({ type: 'layout-shift', buffered: true });
+        try {
+          new PerformanceObserver((list) => {
+            window.__qP1Perf.longTasks += list.getEntries().length;
+          }).observe({ type: 'longtask', buffered: true });
+        } catch {
+          // unsupported fallback
+        }
+      });
+
+      const pPage = await pCtx.newPage();
+      await pPage.goto(`${PREVIEW_URL}/learn`, { waitUntil: 'networkidle' });
+      await pPage.getByRole('heading', { name: 'Quantum Computing Fundamentals' }).waitFor({
+        timeout: 15000,
+      });
+      await pPage.waitForTimeout(300);
+      previewPerf.catalogue = await pPage.evaluate(() => {
+        const nav = performance.getEntriesByType('navigation')[0];
+        const fcp = performance
+          .getEntriesByType('paint')
+          .find((p) => p.name === 'first-contentful-paint');
+        return {
+          domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd * 100) / 100 : null,
+          loadEventMs: nav ? Math.round(nav.loadEventEnd * 100) / 100 : null,
+          fcpMs: fcp ? Math.round(fcp.startTime * 100) / 100 : null,
+          lcpMs: window.__qP1Perf.lcpMs,
+          cls: Math.round(window.__qP1Perf.cls * 10000) / 10000,
+          longTasks: window.__qP1Perf.longTasks,
+        };
+      });
+
+      await pPage.goto(`${PREVIEW_URL}/learn/quantum-computing-fundamentals/superposition`, {
+        waitUntil: 'networkidle',
+      });
+      await pPage.locator('.katex').first().waitFor({ timeout: 15000 });
+      await pPage.waitForTimeout(300);
+      previewPerf.lesson = await pPage.evaluate(() => {
+        const nav = performance.getEntriesByType('navigation')[0];
+        return {
+          domInteractiveMs: nav ? Math.round(nav.domInteractive * 100) / 100 : null,
+          loadedFonts: document.fonts ? document.fonts.size : 0,
+        };
+      });
+      await pCtx.close();
+    }
+
+    // 18. Check console/server errors
     if (failedRequests.length > 0) {
       throw new Error(`Unexpected 5xx responses:\n${failedRequests.join('\n')}`);
     }
@@ -324,6 +456,18 @@ async function main() {
       throw new Error(`Unexpected console errors:\n${consoleErrors.join('\n')}`);
     }
 
+    console.log(
+      JSON.stringify(
+        {
+          status: 'PASS',
+          katexExpressionsOnSuperposition: katexCount,
+          overflowChecks,
+          previewPerf,
+        },
+        null,
+        2,
+      ),
+    );
     console.log('ALL PHASE 1 BROWSER E2E CHECKS PASSED!');
     await context.close();
   } finally {
