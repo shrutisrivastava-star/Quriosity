@@ -544,3 +544,55 @@ class CurriculumSyncState(Base):
     )
 
     __table_args__ = (CheckConstraint("id = 1", name="curriculum_sync_state_singleton"),)
+
+
+class SavedArtifact(Base):
+    """Owner-scoped saved Circuit Studio circuits (and future Code Lab experiments)."""
+
+    __tablename__ = "saved_artifacts"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    schema_version: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="1.0",
+        server_default="1.0",
+    )
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    revision: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default="1",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('circuit', 'code')", name="saved_artifacts_kind_valid"),
+        CheckConstraint("char_length(btrim(name)) > 0", name="saved_artifacts_name_nonempty"),
+        CheckConstraint("revision >= 1", name="saved_artifacts_revision_pos"),
+        Index("ix_saved_artifacts_owner_kind_updated", "owner_id", "kind", "updated_at"),
+        Index("ix_saved_artifacts_owner_updated", "owner_id", "updated_at"),
+    )
