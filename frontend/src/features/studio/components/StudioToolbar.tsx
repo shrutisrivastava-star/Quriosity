@@ -10,7 +10,8 @@ import {
   ShieldCheck,
   Undo2,
 } from 'lucide-react';
-import { Badge, Button, Input, TextLink } from '../../../components/ui';
+import { Link } from 'react-router-dom';
+import { Badge, Button, Input } from '../../../components/ui';
 import { STARTER_EXAMPLES } from '../starterExamples';
 import type { StudioSaveStatus } from '../studioReducer';
 
@@ -211,14 +212,14 @@ export function StudioToolbar({
               Save circuit
             </Button>
           ) : (
-            <TextLink
+            <Link
               to={loginReturnHref}
               onClick={onBeforeAuthRedirect}
-              className="inline-flex min-h-[var(--q-control-h-compact)] items-center gap-1.5 rounded-[var(--q-radius-small)] bg-[var(--q-action-primary-bg)] px-3 font-sans text-xs font-medium text-[var(--q-action-primary-text)] hover:bg-[var(--q-action-primary-hover)] hover:text-[var(--q-action-primary-text)]"
+              className="inline-flex min-h-[var(--q-control-h-compact)] items-center gap-1.5 rounded-[var(--q-radius-small)] bg-[var(--q-action-primary-bg)] px-3 font-sans text-xs font-medium text-[var(--q-action-primary-fg)] no-underline transition-colors hover:bg-[var(--q-action-primary-hover)] hover:text-[var(--q-action-primary-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--q-coral)]"
             >
               <LogIn aria-hidden="true" className="h-3.5 w-3.5" />
               Sign in to save
-            </TextLink>
+            </Link>
           )}
         </div>
       </div>

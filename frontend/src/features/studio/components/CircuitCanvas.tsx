@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '../../../components/ui';
 import { formatAngleRadians } from '../angleParser';
@@ -94,6 +94,12 @@ export function CircuitCanvas({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [hoverSlot, setHoverSlot] = useState<{ qubit: number; column: number } | null>(null);
+  const [pendingPointerDrag, setPendingPointerDrag] = useState<{
+    opId: string;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const geom = useMemo(() => buildCircuitGeometry(circuit), [circuit]);
 
@@ -126,6 +132,49 @@ export function CircuitCanvas({
       y: ((clientY - rect.top) / rect.height) * geom.height,
     };
   }
+
+  useEffect(() => {
+    if (!pendingPointerDrag) return;
+    let moved = false;
+    const current = pendingPointerDrag;
+
+    function handlePointerMove(ev: PointerEvent) {
+      if (!moved && Math.hypot(ev.clientX - current.startX, ev.clientY - current.startY) >= 6) {
+        moved = true;
+        onStartMoveDrag(current.opId);
+      }
+      if (moved) {
+        const pt = toSvgPoint(ev.clientX, ev.clientY);
+        setHoverSlot(pt ? hitTestQuantumSlot(geom, pt.x, pt.y) : null);
+      }
+    }
+
+    function handlePointerUp(ev: PointerEvent) {
+      if (moved) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 50);
+        const pt = toSvgPoint(ev.clientX, ev.clientY);
+        const slot = pt ? hitTestQuantumSlot(geom, pt.x, pt.y) : null;
+        if (slot) {
+          onMoveOperation(current.opId, slot.qubit, slot.column);
+        }
+        onEndMoveDrag();
+        setHoverSlot(null);
+      }
+      setPendingPointerDrag(null);
+    }
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  });
 
   function handleSlotActivate(qubit: number, column: number) {
     if (awaitingMeasureClbit) {
@@ -443,6 +492,13 @@ export function CircuitCanvas({
                       strokeDasharray="4 3"
                     />
                   )}
+                  <rect
+                    x={geom.labelWidth + 4}
+                    y={cy - 16}
+                    width={geom.width - geom.labelWidth - 24}
+                    height={32}
+                    fill="transparent"
+                  />
                 </g>
               );
             })}
@@ -552,8 +608,12 @@ export function CircuitCanvas({
                   tabIndex={0}
                   aria-label={`Operation ${item.index + 1}: ${renderOperationLabel(op)}`}
                   aria-pressed={isSelected}
+                  pointerEvents={
+                    activeGateForSlot !== null || draggingOperationId !== null ? 'none' : undefined
+                  }
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (suppressClickRef.current) return;
                     onSelectOperation(op.id);
                   }}
                   onKeyDown={(e) => {
@@ -562,9 +622,9 @@ export function CircuitCanvas({
                       onSelectOperation(op.id);
                     }
                   }}
-                  onPointerDown={() => {
-                    if (!activeGateForSlot) {
-                      onStartMoveDrag(op.id);
+                  onPointerDown={(e) => {
+                    if (!activeGateForSlot && e.button === 0) {
+                      setPendingPointerDrag({ opId: op.id, startX: e.clientX, startY: e.clientY });
                     }
                   }}
                   className="cursor-pointer focus:outline-none"
@@ -572,6 +632,7 @@ export function CircuitCanvas({
                   {/* Selection ring around entire operation */}
                   {isSelected && (
                     <rect
+                      pointerEvents="none"
                       x={cx - 24}
                       y={qMinY - 23}
                       width={48}
@@ -587,6 +648,7 @@ export function CircuitCanvas({
                   {/* Vertical link for multi-qubit ops */}
                   {op.qubits.length > 1 && (
                     <line
+                      pointerEvents="none"
                       x1={cx}
                       y1={qMinY}
                       x2={cx}
@@ -600,6 +662,7 @@ export function CircuitCanvas({
                   {op.gate === 'MEASURE' && cDestY !== undefined && (
                     <>
                       <line
+                        pointerEvents="none"
                         x1={cx}
                         y1={qMinY + 18}
                         x2={cx}

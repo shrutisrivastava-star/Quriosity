@@ -12,6 +12,7 @@ interface GatePaletteProps {
   onSelectGateForPlacement: (gate: GateId | null) => void;
   onDragGateStart: (gate: GateId) => void;
   onDragGateEnd: () => void;
+  embedded?: boolean;
 }
 
 const ACCENT_RING: Record<GateAccent, string> = {
@@ -84,31 +85,38 @@ export function GatePalette({
   onSelectGateForPlacement,
   onDragGateStart,
   onDragGateEnd,
+  embedded = false,
 }: GatePaletteProps) {
   return (
     <aside
       aria-label="Quantum gate palette"
-      className="flex flex-col gap-4 rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3.5"
+      className={cn(
+        'flex flex-col gap-4',
+        !embedded &&
+          'rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3.5',
+      )}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--q-border-subtle)] pb-2.5">
-        <div>
-          <h2 className="m-0 font-display text-sm font-medium text-[var(--q-text-primary)]">
-            Gate Library
-          </h2>
-          <p className="m-0 mt-0.5 text-[11px] text-[var(--q-text-tertiary)]">
-            Drag to a wire or click to arm placement
-          </p>
+      {!embedded && (
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--q-border-subtle)] pb-2.5">
+          <div>
+            <h2 className="m-0 font-display text-sm font-medium text-[var(--q-text-primary)]">
+              Gate Library
+            </h2>
+            <p className="m-0 mt-0.5 text-[11px] text-[var(--q-text-tertiary)]">
+              Drag to a wire or click to arm placement
+            </p>
+          </div>
+          {activePlacementGate && (
+            <button
+              type="button"
+              onClick={() => onSelectGateForPlacement(null)}
+              className="cursor-pointer rounded-[var(--q-radius-small)] border border-[var(--q-border-strong)] px-2 py-1 font-mono text-[10px] text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]"
+            >
+              Cancel
+            </button>
+          )}
         </div>
-        {activePlacementGate && (
-          <button
-            type="button"
-            onClick={() => onSelectGateForPlacement(null)}
-            className="cursor-pointer rounded-[var(--q-radius-small)] border border-[var(--q-border-strong)] px-2 py-1 font-mono text-[10px] text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]"
-          >
-            Cancel
-          </button>
-        )}
-      </div>
+      )}
 
       <div className="space-y-4">
         {PALETTE_GROUP_ORDER.map((groupName) => {

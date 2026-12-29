@@ -1,4 +1,4 @@
-import { Check, Copy, Download, RefreshCw } from 'lucide-react';
+import { Check, Copy, Download, FileJson, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Badge, Button, Tabs, useToast } from '../../../components/ui';
 import type { CircuitCodegenResult, CircuitDiagnostic, CircuitSummary } from '../circuitIr';
@@ -14,6 +14,8 @@ interface ValidationCodePanelProps {
   codeResult: CircuitCodegenResult | null;
   codeLoading: boolean;
   codeError: string | null;
+  serializedIr?: string;
+  irFilename?: string;
   onRefreshCode: () => void;
   onInspectOperation: (opId: string) => void;
 }
@@ -29,6 +31,8 @@ export function ValidationCodePanel({
   codeResult,
   codeLoading,
   codeError,
+  serializedIr,
+  irFilename = 'quriosity-circuit.qir.json',
   onRefreshCode,
   onInspectOperation,
 }: ValidationCodePanelProps) {
@@ -65,6 +69,19 @@ export function ValidationCodePanel({
     const link = document.createElement('a');
     link.href = url;
     link.download = codeResult.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleDownloadIr() {
+    if (!serializedIr) return;
+    const blob = new Blob([serializedIr], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = irFilename;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -205,6 +222,16 @@ export function ValidationCodePanel({
                     >
                       Download .py
                     </Button>
+                    {serializedIr && (
+                      <Button
+                        variant="secondary"
+                        size="compact"
+                        onClick={handleDownloadIr}
+                        leadingIcon={<FileJson aria-hidden="true" className="h-3.5 w-3.5" />}
+                      >
+                        Export IR (.json)
+                      </Button>
+                    )}
                   </div>
                 </div>
 

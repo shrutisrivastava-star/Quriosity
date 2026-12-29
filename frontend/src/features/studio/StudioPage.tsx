@@ -28,6 +28,7 @@ import {
   removeQubit,
   renameCircuit,
   reorderOperationStep,
+  serializeCircuit,
   updateOperation,
   type CanonicalCircuitIR,
   type CircuitCodegenResult,
@@ -827,6 +828,13 @@ export function StudioPage() {
         codeResult={codeResult}
         codeLoading={codeLoading}
         codeError={codeError}
+        serializedIr={serializeCircuit(state.present)}
+        irFilename={`${
+          (state.present.name || 'untitled-circuit')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '') || 'circuit'
+        }.qir.json`}
         onRefreshCode={() => void runCodeGeneration(state.present)}
         onInspectOperation={(opId) => {
           dispatch({ type: 'SELECT_OPERATION', operationId: opId });
@@ -841,6 +849,7 @@ export function StudioPage() {
         description="Choose a quantum gate to place on the circuit canvas."
       >
         <GatePalette
+          embedded
           activePlacementGate={activePlacementGate}
           onSelectGateForPlacement={(gate) => {
             setMultiStepPlacement(null);

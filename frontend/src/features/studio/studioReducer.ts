@@ -98,7 +98,7 @@ export function studioReducer(state: StudioEditorState, action: StudioAction): S
       const nextPresent = cloneCircuit(action.circuit);
       const prevFp = computeCircuitFingerprint(state.present);
       const nextFp = computeCircuitFingerprint(nextPresent);
-      if (prevFp === nextFp) {
+      if (prevFp === nextFp && state.present.name === nextPresent.name) {
         if (action.selectOpId !== undefined) {
           return {
             ...state,

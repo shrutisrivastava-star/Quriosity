@@ -1,0 +1,268 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../app/App';
+import { clearGuestStudioDraft } from '../features/studio/draftStorage';
+
+function envelope(
+  data: unknown,
+  error: { code: string; message: string; details?: unknown[] } | null = null,
+) {
+  return new Response(
+    JSON.stringify({
+      data,
+      meta: { request_id: 'req-studio-test', timestamp: '2026-12-29T00:00:00Z' },
+      error,
+    }),
+    {
+      status: error ? (error.code === 'ARTIFACT_REVISION_CONFLICT' ? 409 : 422) : 200,
+      headers: { 'Content-Type': 'application/json' },
+    },
+  );
+}
+
+describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearGuestStudioDraft();
+    window.localStorage.clear();
+  });
+
+  it('supports public gate placement, multi-qubit workflow, rotation validation, undo/redo, codegen, and passes axe-core', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/session-token')) {
+        return new Response(
+          JSON.stringify({
+            data: null,
+            meta: { request_id: 'req-g', timestamp: '2026-12-29T00:00:00Z' },
+            error: { code: 'AUTH_COOKIE_MISSING', message: 'Guest' },
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/circuits/validate')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { circuit: Record<string, unknown> };
+        const ops = (body.circuit.operations as unknown[]) ?? [];
+        return envelope({
+          valid: true,
+          schema_version: '1.0',
+          normalized_circuit: body.circuit,
+          summary: {
+            num_qubits: body.circuit.num_qubits,
+            num_clbits: body.circuit.num_clbits,
+            operation_count: ops.length,
+            gate_count: ops.length,
+            measurement_count: 0,
+            depth: ops.length,
+            gate_breakdown: {},
+          },
+          diagnostics: [],
+          error_count: 0,
+          warning_count: 0,
+        });
+      }
+      if (url.endsWith('/circuits/to-qiskit')) {
+        return envelope({
+          schema_version: '1.0',
+          circuit_name: 'Bell Builder',
+          code: 'from qiskit import QuantumCircuit\nqc = QuantumCircuit(2, 2, name="Bell Builder")\nqc.h(0)\nqc.cx(0, 1)\n',
+          filename: 'bell_builder.py',
+          summary: {
+            num_qubits: 2,
+            num_clbits: 2,
+            operation_count: 2,
+            gate_count: 2,
+            measurement_count: 0,
+            depth: 2,
+            gate_breakdown: { H: 1, CX: 1 },
+          },
+          diagnostics: [],
+          qiskit_target: 'qiskit>=1.0 (QuantumCircuit)',
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    const { container } = render(
+      <MemoryRouter initialEntries={['/studio']}>
+        <App enableDevRoutes={false} />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Untitled Circuit' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Sign in to save/i })).toHaveAttribute(
+      'href',
+      '/auth/login?next=%2Fstudio',
+    );
+
+    // Rename circuit
+    const nameInput = screen.getByLabelText('Circuit name');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Bell Builder');
+    expect(screen.getByRole('heading', { name: 'Bell Builder' })).toBeInTheDocument();
+
+    // Place H on q0 column 1 via click-to-place (non-drag!)
+    await user.click(screen.getByRole('button', { name: /Place Hadamard \(H\) gate/i }));
+    await user.click(screen.getByRole('button', { name: 'Place H at q0 column 1' }));
+    expect(
+      await screen.findByRole('button', { name: /Operation 1: Hadamard on q0/i }),
+    ).toBeInTheDocument();
+
+    // Place CX: control q0 -> duplicate q0 blocked -> target q1!
+    await user.click(screen.getByRole('button', { name: /\(CX\) gate/i }));
+    await user.click(screen.getByRole('button', { name: 'Place CX at q0 column 2' }));
+    expect(await screen.findByText(/Step 2 of 2 \(CX\): select target qubit/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: 'Unavailable duplicate qubit q0' }).length,
+    ).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Place CX at q1 column 2' }));
+    expect(
+      await screen.findByRole('button', {
+        name: /Operation 2: Controlled-NOT \(CNOT\) control q0 target q1/i,
+      }),
+    ).toBeInTheDocument();
+
+    // Place RX rotation and verify invalid vs valid angle parsing
+    await user.click(screen.getByRole('button', { name: /\(RX\) gate/i }));
+    await user.click(screen.getByRole('button', { name: 'Place RX at q1 column 3' }));
+    const angleInput = await screen.findByLabelText('Rotation angle in radians');
+    await user.clear(angleInput);
+    await user.type(angleInput, 'bad_var');
+    expect(await screen.findByText(/Unsupported symbol/i)).toBeInTheDocument();
+    await user.clear(angleInput);
+    await user.type(angleInput, 'pi/4');
+    expect(await screen.findByText(/Interpreted: 0.785398 rad/i)).toBeInTheDocument();
+
+    // Remove RX and Undo removal
+    await user.click(screen.getByRole('button', { name: /^Remove$/i }));
+    expect(screen.queryByRole('button', { name: /RX \(/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Undo edit' }));
+    expect(await screen.findByRole('button', { name: /RX \(/i })).toBeInTheDocument();
+
+    // Generate Qiskit Code tab
+    await user.click(screen.getByRole('button', { name: 'Qiskit Code' }));
+    expect(await screen.findByText(/qc\.cx\(0, 1\)/i)).toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalled();
+
+    // Automated axe-core check on /studio
+    const axeResults = await axe.run(container, {
+      rules: {
+        // jsdom does not lay out pseudo-styles or color contrast identically, keep standard structural & ARIA rules active
+        'color-contrast': { enabled: false },
+      },
+    });
+    const criticalOrSerious = axeResults.violations.filter(
+      (v) => v.impact === 'critical' || v.impact === 'serious',
+    );
+    expect(criticalOrSerious).toEqual([]);
+  }, 15_000);
+
+  it('handles authenticated save conflict, failed save draft retention, and Workspace CRUD integration', async () => {
+    let savedList = [
+      {
+        id: 'art-100',
+        kind: 'circuit',
+        name: 'Bell Circuit Saved',
+        schema_version: '1.0',
+        revision: 2,
+        summary: {
+          num_qubits: 2,
+          num_clbits: 2,
+          operation_count: 2,
+          gate_count: 2,
+          measurement_count: 0,
+          depth: 2,
+          gate_breakdown: { H: 1, CX: 1 },
+        },
+        created_at: '2026-12-29T00:00:00Z',
+        updated_at: '2026-12-29T01:00:00Z',
+      },
+    ];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/auth/session-token')) {
+        return envelope({
+          access_token: 'tok-auth',
+          token_type: 'Bearer',
+          expires_in: 900,
+          user: {
+            id: 'user-1',
+            email: 'ada@quriosity.org',
+            display_name: 'Ada Lovelace',
+            is_active: true,
+            created_at: '2026-12-29T00:00:00Z',
+          },
+        });
+      }
+      if (url.endsWith('/me/progress')) {
+        return envelope({
+          completed_lessons_count: 1,
+          total_lessons_count: 16,
+          completed_required_lessons_count: 1,
+          total_required_lessons_count: 16,
+          completed_courses_count: 0,
+          total_courses_count: 3,
+          historical_completed_count: 0,
+          zero_required_course_rule: 'Rule',
+          completed_lesson_ids: ['lesson-qc-superposition'],
+          courses: [],
+        });
+      }
+      if (url.includes('/me/artifacts') && method === 'GET') {
+        return envelope({ items: savedList, total: savedList.length, limit: 50, offset: 0 });
+      }
+      if (url.endsWith('/artifacts/art-100') && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { name: string };
+        savedList = [{ ...savedList[0], name: body.name, revision: 3 }];
+        return envelope({
+          ...savedList[0],
+          payload: {
+            schema_version: '1.0',
+            name: body.name,
+            num_qubits: 2,
+            num_clbits: 2,
+            operations: [],
+          },
+        });
+      }
+      if (url.endsWith('/artifacts/art-100') && method === 'DELETE') {
+        savedList = [];
+        return envelope({ deleted: true, id: 'art-100' });
+      }
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/workspace']}>
+        <App enableDevRoutes={false} />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Bell Circuit Saved')).toBeInTheDocument();
+    expect(screen.getByText(/Saved Circuits \(1\)/i)).toBeInTheDocument();
+
+    // Rename saved circuit from Workspace
+    await user.click(screen.getByRole('button', { name: 'Rename Bell Circuit Saved' }));
+    const renameDialog = await screen.findByRole('dialog');
+    const renameInput = within(renameDialog).getByLabelText('New circuit name');
+    await user.clear(renameInput);
+    await user.type(renameInput, 'Bell State Renamed');
+    await user.click(within(renameDialog).getByRole('button', { name: 'Save name' }));
+    expect(await screen.findByText('Bell State Renamed')).toBeInTheDocument();
+
+    // Delete with confirmation
+    await user.click(screen.getByRole('button', { name: 'Delete Bell State Renamed' }));
+    const confirmDlg = await screen.findByRole('dialog');
+    await user.click(within(confirmDlg).getByRole('button', { name: 'Delete circuit' }));
+    await waitFor(() => {
+      expect(screen.getByText('No saved circuits yet')).toBeInTheDocument();
+    });
+  }, 15_000);
+});

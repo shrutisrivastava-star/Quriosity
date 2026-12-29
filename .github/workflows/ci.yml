@@ -229,3 +229,6 @@ jobs:
 
       - name: Run Phase 1 Learning Academy browser E2E verification
         run: python scripts/run_p1_browser_e2e.py
+
+      - name: Run Phase 2 Circuit Studio browser E2E verification
+        run: python scripts/run_p2_browser_e2e.py
