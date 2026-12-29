@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "name": "Repeated Gates and Overwritten Classical Bit",
+  "num_qubits": 1,
+  "num_clbits": 1,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "H",
+      "qubits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-2",
+      "gate": "MEASURE",
+      "qubits": [
+        0
+      ],
+      "clbits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-3",
+      "gate": "X",
+      "qubits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-4",
+      "gate": "MEASURE",
+      "qubits": [
+        0
+      ],
+      "clbits": [
+        0
+      ],
+      "params": []
+    }
+  ]
+}

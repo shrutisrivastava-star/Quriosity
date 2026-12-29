@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "Out of Bounds",
+  "num_qubits": 2,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "H",
+      "qubits": [
+        2
+      ],
+      "params": []
+    }
+  ]
+}

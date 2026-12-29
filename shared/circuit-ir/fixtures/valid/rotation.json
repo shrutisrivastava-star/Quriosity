@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "name": "Parametric Rotations",
+  "num_qubits": 2,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "RX",
+      "qubits": [
+        0
+      ],
+      "params": [
+        1.5707963267948966
+      ]
+    },
+    {
+      "id": "op-2",
+      "gate": "RY",
+      "qubits": [
+        1
+      ],
+      "params": [
+        -0.7853981633974483
+      ]
+    },
+    {
+      "id": "op-3",
+      "gate": "RZ",
+      "qubits": [
+        0
+      ],
+      "params": [
+        3.141592653589793
+      ]
+    }
+  ]
+}

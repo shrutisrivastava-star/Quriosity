@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "name": "Wrong Arity",
+  "num_qubits": 3,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "CCX",
+      "qubits": [
+        0,
+        1
+      ],
+      "params": []
+    }
+  ]
+}

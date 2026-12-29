@@ -31,7 +31,7 @@ An ADR prevents the implementation agent from silently turning a provisional rec
 | ADR-001 | Application architecture and deployment boundaries | Accepted | Modular monolith plus a separate isolated execution worker (approved 27 Nov 2026) |
 | ADR-002 | Database platform and authentication strategy | Accepted | PostgreSQL on Neon; SQLAlchemy 2 async; Alembic; FastAPI password hashing & JWT sessions (approved 27 Nov 2026) |
 | ADR-003 | Execution worker and job coordination | Proposed | Separate restricted worker; worker interface only in Phase 0; no ordinary subprocess execution for untrusted code |
-| ADR-004 | Canonical circuit representation | Open | Versioned framework-independent IR; minimal initial contract; finalize in Phase 2 |
+| ADR-004 | Canonical circuit representation | Accepted | Versioned framework-independent IR v1.0, 14-gate registry, deterministic scheduling & limits (`docs/canonical-circuit-ir.md`; accepted 29 Dec 2026) |
 | ADR-005 | AI provider and model | Provisional | Gemini through a server-side adapter; validate quality, latency, cost and limits |
 | ADR-006 | Frontend stack and state boundaries | Accepted | React + TypeScript + Tailwind; feature-oriented frontend modules; PELAGIC-inspired design (approved 27 Nov 2026) |
 | ADR-007 | Hosting and secrets management | Open | Dockerized API/worker, pooled and direct Neon connections, secrets exclusively in backend env vars |
@@ -202,10 +202,10 @@ Worker boundary is an accepted requirement; queue implementation choice is plann
 
 ## ADR-004 — Canonical, versioned circuit intermediate representation
 
-**Status:** Open  
-**Date:** 27 November 2026 (Updated; initially open 13 November 2026)  
+**Status:** Accepted  
+**Date:** 29 December 2026 (Finalized and accepted for Phase 2 implementation; initially open 13 November 2026)  
 **Decision owners:** Project owner and technical reviewer  
-**Related documents:** `architecture-implementation-plan.md`, `prd-agentic.md`, `srs.md`
+**Related documents:** `docs/canonical-circuit-ir.md`, `shared/circuit-ir/circuit-ir.v1.schema.json`, `shared/circuit-ir/gate-registry.v1.json`, `architecture-implementation-plan.md`, `prd-agentic.md`, `srs.md`
 
 ### Context
 
@@ -232,15 +232,17 @@ The IR must define, at minimum:
 - optional barrier semantics only if the chosen runtime needs them;
 - validation errors and unsupported-operation representation outside the valid circuit payload.
 
-### Unresolved contract decisions
+### Resolved contract decisions (`schema_version = "1.0"`)
 
-- Whether the representation is row/moment-based or a strictly ordered operation list with optional scheduling metadata.
-- Stable wire and operation IDs.
-- Operand ordering for multi-qubit gates.
-- Rotation parameter units and serialization precision.
-- Measurement mapping and support for repeated measurements.
-- Whether classical control/conditions are excluded explicitly from V1.
-- Schema migration policy and compatibility guarantees for saved circuits.
+See [`docs/canonical-circuit-ir.md`](../canonical-circuit-ir.md) and [`shared/circuit-ir/`](../../shared/circuit-ir/) for the complete machine-readable specification:
+
+- **Execution Order vs. Visual Scheduling:** The `operations[]` JSON list is the authoritative semantic order. Visual SVG columns are derived deterministically via ASAP wire-dependency scheduling (`column(op)` keeps every wire's operation order and visual vertical spans non-overlapping); transient drag/selection/hover state stays outside persisted IR.
+- **Stable Wire & Operation IDs:** Zero-based integer register indices (`qubits`, `clbits`); each operation carries a circuit-unique URL-safe ID (`[A-Za-z0-9_-]{1,64}`).
+- **Canonical Gate Set & Operand Ordering:** `X`, `Y`, `Z`, `H`, `S`, `T`, `RX`, `RY`, `RZ`, `CX`, `CZ`, `SWAP`, `CCX`, `MEASURE` (aliases `CNOT`/`TOFFOLI` rejected in persisted IR with canonical hint). Multi-qubit gates place controls first and targets last (`CX: [ctrl, tgt]`, `CCX: [ctrl1, ctrl2, tgt]`); all qubit operands in an operation must be distinct.
+- **Rotation Parameters:** Canonical radians (`float64`, finite, `|angle| <= 1e6`, `-0.0` normalized to `0.0`) inside `params: [theta]`.
+- **Measurements & Empty Circuits:** Explicit `MEASURE` with `qubits: [q]` and `clbits: [c]`. Repeated measurements and mid-circuit operations are valid with non-blocking warnings (`CIRCUIT_CLBIT_OVERWRITE`, `CIRCUIT_MID_CIRCUIT_OPERATION`); unmeasured circuits and `operations: []` are structurally valid.
+- **V1 Classical Control Exclusion:** Arbitrary `condition`/`c_if` fields are rejected explicitly (`additionalProperties: false`).
+- **Limits & Versioning:** Configurable V1 defaults (`16` qubits, `16` classical bits, `500` operations, `128 KiB` payload) pending Phase 3 Aer benchmarking. Unknown `schema_version` values fail closed cleanly; saved artifacts store `schema_version = "1.0"`.
 
 ### Alternatives considered
 
@@ -262,7 +264,7 @@ The IR must be designed and frozen before substantial Circuit Studio/Simulator i
 
 ### Approval
 
-Open — finalize the schema contract before Phase 2 implementation.
+**Accepted** — Finalized in Phase 2 (`docs/canonical-circuit-ir.md`, JSON Schema v1.0, authoritative gate registry, and shared valid/invalid fixture suite verified across Python and TypeScript).
 
 ---
 

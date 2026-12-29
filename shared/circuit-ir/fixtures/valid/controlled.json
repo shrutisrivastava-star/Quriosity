@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "name": "Controlled Operations",
+  "num_qubits": 3,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "CX",
+      "qubits": [
+        0,
+        1
+      ],
+      "params": []
+    },
+    {
+      "id": "op-2",
+      "gate": "CZ",
+      "qubits": [
+        1,
+        2
+      ],
+      "params": []
+    }
+  ]
+}

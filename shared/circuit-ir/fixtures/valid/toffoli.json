@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "name": "Toffoli Circuit",
+  "num_qubits": 3,
+  "num_clbits": 1,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "X",
+      "qubits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-2",
+      "gate": "X",
+      "qubits": [
+        1
+      ],
+      "params": []
+    },
+    {
+      "id": "op-3",
+      "gate": "CCX",
+      "qubits": [
+        0,
+        1,
+        2
+      ],
+      "params": []
+    },
+    {
+      "id": "op-4",
+      "gate": "MEASURE",
+      "qubits": [
+        2
+      ],
+      "clbits": [
+        0
+      ],
+      "params": []
+    }
+  ]
+}

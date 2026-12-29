@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "Missing Angle",
+  "num_qubits": 1,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "RX",
+      "qubits": [
+        0
+      ],
+      "params": []
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "name": "Unsupported Condition",
+  "num_qubits": 1,
+  "num_clbits": 1,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "X",
+      "qubits": [
+        0
+      ],
+      "params": [],
+      "condition": {
+        "clbit": 0,
+        "val": 1
+      }
+    }
+  ]
+}

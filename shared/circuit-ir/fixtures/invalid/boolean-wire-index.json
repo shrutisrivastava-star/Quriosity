@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "Boolean Wire Index",
+  "num_qubits": 2,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "X",
+      "qubits": [
+        true
+      ],
+      "params": []
+    }
+  ]
+}

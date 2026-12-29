@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "name": "Duplicate Op ID",
+  "num_qubits": 2,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "H",
+      "qubits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-1",
+      "gate": "X",
+      "qubits": [
+        1
+      ],
+      "params": []
+    }
+  ]
+}

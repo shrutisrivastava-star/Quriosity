@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "name": "Non-Adjacent Multi-Qubit Circuit",
+  "num_qubits": 4,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "CX",
+      "qubits": [
+        3,
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-2",
+      "gate": "CZ",
+      "qubits": [
+        0,
+        3
+      ],
+      "params": []
+    },
+    {
+      "id": "op-3",
+      "gate": "CCX",
+      "qubits": [
+        3,
+        0,
+        2
+      ],
+      "params": []
+    }
+  ]
+}

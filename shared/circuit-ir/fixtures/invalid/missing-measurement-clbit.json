@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "name": "Missing Measure Clbit",
+  "num_qubits": 1,
+  "num_clbits": 1,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "MEASURE",
+      "qubits": [
+        0
+      ],
+      "clbits": [],
+      "params": []
+    }
+  ]
+}

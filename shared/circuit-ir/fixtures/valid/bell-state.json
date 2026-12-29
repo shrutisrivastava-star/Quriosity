@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "name": "Bell State",
+  "num_qubits": 2,
+  "num_clbits": 2,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "H",
+      "qubits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-2",
+      "gate": "CX",
+      "qubits": [
+        0,
+        1
+      ],
+      "params": []
+    },
+    {
+      "id": "op-3",
+      "gate": "MEASURE",
+      "qubits": [
+        0
+      ],
+      "clbits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-4",
+      "gate": "MEASURE",
+      "qubits": [
+        1
+      ],
+      "clbits": [
+        1
+      ],
+      "params": []
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "name": "Three-Qubit GHZ State",
+  "num_qubits": 3,
+  "num_clbits": 3,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "H",
+      "qubits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-2",
+      "gate": "CX",
+      "qubits": [
+        0,
+        1
+      ],
+      "params": []
+    },
+    {
+      "id": "op-3",
+      "gate": "CX",
+      "qubits": [
+        0,
+        2
+      ],
+      "params": []
+    },
+    {
+      "id": "op-4",
+      "gate": "MEASURE",
+      "qubits": [
+        0
+      ],
+      "clbits": [
+        0
+      ],
+      "params": []
+    },
+    {
+      "id": "op-5",
+      "gate": "MEASURE",
+      "qubits": [
+        1
+      ],
+      "clbits": [
+        1
+      ],
+      "params": []
+    },
+    {
+      "id": "op-6",
+      "gate": "MEASURE",
+      "qubits": [
+        2
+      ],
+      "clbits": [
+        2
+      ],
+      "params": []
+    }
+  ]
+}

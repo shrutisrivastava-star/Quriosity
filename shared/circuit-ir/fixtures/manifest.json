@@ -1,0 +1,82 @@
+{
+  "valid": {
+    "empty": "valid/empty.json",
+    "single-qubit": "valid/single-qubit.json",
+    "bell-state": "valid/bell-state.json",
+    "ghz-state": "valid/ghz-state.json",
+    "rotation": "valid/rotation.json",
+    "controlled": "valid/controlled.json",
+    "non-adjacent": "valid/non-adjacent.json",
+    "swap": "valid/swap.json",
+    "toffoli": "valid/toffoli.json",
+    "explicit-measurement": "valid/explicit-measurement.json",
+    "repeated-operations": "valid/repeated-operations.json",
+    "boundary-size": "valid/boundary-size.json"
+  },
+  "invalid": {
+    "unsupported-schema-version": {
+      "path": "invalid/unsupported-schema-version.json",
+      "expected_code": "CIRCUIT_UNSUPPORTED_SCHEMA_VERSION"
+    },
+    "invalid-wire-out-of-bounds": {
+      "path": "invalid/invalid-wire-out-of-bounds.json",
+      "expected_code": "CIRCUIT_QUBIT_OUT_OF_BOUNDS"
+    },
+    "negative-wire-index": {
+      "path": "invalid/negative-wire-index.json",
+      "expected_code": "CIRCUIT_INVALID_QUBIT_INDEX"
+    },
+    "fractional-wire-index": {
+      "path": "invalid/fractional-wire-index.json",
+      "expected_code": "CIRCUIT_INVALID_QUBIT_INDEX"
+    },
+    "boolean-wire-index": {
+      "path": "invalid/boolean-wire-index.json",
+      "expected_code": "CIRCUIT_INVALID_QUBIT_INDEX"
+    },
+    "duplicate-operands": {
+      "path": "invalid/duplicate-operands.json",
+      "expected_code": "CIRCUIT_DUPLICATE_QUBIT_OPERAND"
+    },
+    "invalid-arity": {
+      "path": "invalid/invalid-arity.json",
+      "expected_code": "CIRCUIT_INVALID_QUBIT_ARITY"
+    },
+    "missing-parameter": {
+      "path": "invalid/missing-parameter.json",
+      "expected_code": "CIRCUIT_INVALID_PARAM_COUNT"
+    },
+    "extra-parameter": {
+      "path": "invalid/extra-parameter.json",
+      "expected_code": "CIRCUIT_INVALID_PARAM_COUNT"
+    },
+    "invalid-parameter-value": {
+      "path": "invalid/invalid-parameter-value.json",
+      "expected_code": "CIRCUIT_INVALID_PARAM_VALUE"
+    },
+    "unknown-gate": {
+      "path": "invalid/unknown-gate.json",
+      "expected_code": "CIRCUIT_UNSUPPORTED_GATE"
+    },
+    "invalid-measurement-clbit": {
+      "path": "invalid/invalid-measurement-clbit.json",
+      "expected_code": "CIRCUIT_CLBIT_OUT_OF_BOUNDS"
+    },
+    "missing-measurement-clbit": {
+      "path": "invalid/missing-measurement-clbit.json",
+      "expected_code": "CIRCUIT_INVALID_CLBIT_ARITY"
+    },
+    "duplicate-operation-id": {
+      "path": "invalid/duplicate-operation-id.json",
+      "expected_code": "CIRCUIT_DUPLICATE_OPERATION_ID"
+    },
+    "unsupported-condition-field": {
+      "path": "invalid/unsupported-condition-field.json",
+      "expected_code": "CIRCUIT_UNSUPPORTED_FIELD"
+    },
+    "exceeds-max-qubits": {
+      "path": "invalid/exceeds-max-qubits.json",
+      "expected_code": "CIRCUIT_QUBIT_LIMIT_EXCEEDED"
+    }
+  }
+}

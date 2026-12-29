@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "name": "Extra Param on H",
+  "num_qubits": 1,
+  "num_clbits": 0,
+  "operations": [
+    {
+      "id": "op-1",
+      "gate": "H",
+      "qubits": [
+        0
+      ],
+      "params": [
+        1.57
+      ]
+    }
+  ]
+}
