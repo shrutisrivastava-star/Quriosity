@@ -29,6 +29,7 @@ export interface CourseSummary {
 export interface CourseListData {
   courses: CourseSummary[];
   curriculum_version?: string | null;
+  curriculum_generation?: number;
   total_courses: number;
   total_lessons: number;
   total_required_lessons: number;
@@ -70,6 +71,7 @@ export interface CourseDetailData {
   estimated_minutes: number;
   sort_order: number;
   curriculum_version: string;
+  curriculum_generation?: number;
   lesson_count: number;
   required_lesson_count: number;
   sections: SectionDetail[];
@@ -143,6 +145,7 @@ export interface LessonDetailData {
   sources: FurtherReadingItem[];
   content_blocks: LessonContentBlock[];
   curriculum_version: string;
+  curriculum_generation?: number;
   course: CourseBreadcrumbRef;
   section: SectionBreadcrumbRef;
   previous_lesson?: LessonNavRef | null;

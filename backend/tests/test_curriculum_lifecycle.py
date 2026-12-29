@@ -5,12 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
+import sys
 import uuid
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 from tests.test_database import ALEMBIC_INI_PATH, BACKEND_DIR, _validate_disposable_migration_target
 
@@ -19,10 +22,12 @@ from app.core.security import hash_password
 from app.db.engine import build_async_engine
 from app.db.models import LessonCompletion, Section, User
 from app.db.session import create_session_factory
+from app.main import create_app
 from app.services.curriculum_sync import load_and_validate_curriculum, sync_curriculum_to_db
 from app.services.learning_service import (
     get_published_course_detail,
     get_user_progress,
+    invalidate_public_curriculum_cache,
     list_published_courses,
 )
 
@@ -195,13 +200,8 @@ def test_curriculum_lifecycle_guard_rejects_neon_and_persistent_env(
         )
 
 
-@pytest.mark.curriculum_lifecycle
-@pytest.mark.asyncio
-async def test_curriculum_section_lifecycle_and_progress_preservation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Full disposable PostgreSQL lifecycle test across section removal, move, and restore."""
+async def _setup_disposable_curriculum_db(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Validate disposable PostgreSQL target, upgrade Alembic to head, and return URL."""
     if os.getenv("QURIOSITY_ALLOW_DESTRUCTIVE_MIGRATION_TESTS", "").lower() != "true":
         pytest.skip(
             "Curriculum lifecycle DB test requires "
@@ -221,6 +221,17 @@ async def test_curriculum_section_lifecycle_and_progress_preservation(
     cfg = Config(str(ALEMBIC_INI_PATH))
     cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     await asyncio.to_thread(command.upgrade, cfg, "head")
+    return disposable_url
+
+
+@pytest.mark.curriculum_lifecycle
+@pytest.mark.asyncio
+async def test_curriculum_section_lifecycle_and_progress_preservation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Full disposable PostgreSQL lifecycle test across section removal, move, and restore."""
+    disposable_url = await _setup_disposable_curriculum_db(monkeypatch)
 
     engine = build_async_engine(disposable_url, pooled=False, connect_timeout_seconds=10.0)
     factory = create_session_factory(engine)
@@ -382,3 +393,151 @@ async def test_curriculum_section_lifecycle_and_progress_preservation(
             await s.execute(delete(User).where(User.id == learner_id))
             await s.commit()
         await engine.dispose()
+
+
+@pytest.mark.curriculum_lifecycle
+@pytest.mark.asyncio
+async def test_cross_process_curriculum_cache_invalidation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify separate CLI sync subprocess invalidates API process cache immediately on commit."""
+    target_url = await _setup_disposable_curriculum_db(monkeypatch)
+    invalidate_public_curriculum_cache()
+
+    initial_sections = [
+        ("sec-cp-1", "Cross-Process Sec 1", 0, [("lesson-cp-1", "CP Lesson 1", 0, True)]),
+        ("sec-cp-2", "Cross-Process Sec 2", 1, [("lesson-cp-2", "CP Lesson 2", 0, True)]),
+    ]
+    unpublished_sections = [
+        ("sec-cp-1", "Cross-Process Sec 1", 0, [("lesson-cp-1", "CP Lesson 1", 0, True)]),
+    ]
+    b_init_dir = _write_temp_bundle(
+        tmp_path / "cp_init", version="1.0.0-cp1", sections_spec=initial_sections
+    )
+    b_unpub_dir = _write_temp_bundle(
+        tmp_path / "cp_unpub", version="1.0.1-cp2", sections_spec=unpublished_sections
+    )
+    b_broken_dir = tmp_path / "cp_broken"
+    b_broken_dir.mkdir(parents=True)
+    (b_broken_dir / "manifest.json").write_text("{invalid json", encoding="utf-8")
+
+    proc_env = os.environ.copy()
+    proc_env["DATABASE_URL_DIRECT"] = target_url
+    proc_env["DATABASE_URL"] = target_url
+    proc_env["DATABASE_REQUIRED"] = "true"
+    proc_env["APP_ENV"] = "test"
+    proc_env["JWT_SECRET_KEY"] = "b" * 64
+    proc_env["COOKIE_SECURE"] = "false"
+
+    # Initial sync in separate subprocess.
+    init_res = subprocess.run(
+        [sys.executable, "-m", "app.cli.sync_curriculum", "--curriculum-dir", str(b_init_dir)],
+        cwd=str(BACKEND_DIR),
+        env=proc_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert init_res.returncode == 0, init_res.stderr
+
+    api_settings = Settings(
+        _env_file=None,
+        app_env="test",
+        database_required=True,
+        database_url=target_url,
+        database_url_direct=target_url,
+        jwt_secret_key="b" * 64,
+        cookie_secure=False,
+        curriculum_cache_ttl_seconds=60.0,
+    )
+    api_app = create_app(settings=api_settings)
+    async with (
+        api_app.router.lifespan_context(api_app),
+        AsyncClient(transport=ASGITransport(app=api_app), base_url="http://testserver") as client,
+    ):
+        r1 = await client.get(
+            "/api/v1/lessons/lesson-cp-2", params={"course": "course-lifecycle-test"}
+        )
+        assert r1.status_code == 200
+        r1_cat = await client.get("/api/v1/courses")
+        assert r1_cat.status_code == 200
+        lc_course = next(
+            c for c in r1_cat.json()["data"]["courses"] if c["id"] == "course-lifecycle-test"
+        )
+        assert lc_course["lesson_count"] == 2
+
+        # Separate subprocess retires lesson-cp-2; current process cache is NOT manually cleared.
+        unpub_res = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "app.cli.sync_curriculum",
+                "--curriculum-dir",
+                str(b_unpub_dir),
+            ],
+            cwd=str(BACKEND_DIR),
+            env=proc_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert unpub_res.returncode == 0, unpub_res.stderr
+
+        assert (
+            await client.get(
+                "/api/v1/lessons/lesson-cp-2", params={"course": "course-lifecycle-test"}
+            )
+        ).status_code == 404
+        assert (await client.get("/api/v1/courses/course-lifecycle-test")).json()["data"][
+            "lesson_count"
+        ] == 1
+        r2_cat = await client.get("/api/v1/courses")
+        lc_course_after = next(
+            c for c in r2_cat.json()["data"]["courses"] if c["id"] == "course-lifecycle-test"
+        )
+        assert lc_course_after["lesson_count"] == 1
+
+        # Failed subprocess sync must preserve the committed valid curriculum.
+        broken_res = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "app.cli.sync_curriculum",
+                "--curriculum-dir",
+                str(b_broken_dir),
+            ],
+            cwd=str(BACKEND_DIR),
+            env=proc_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert broken_res.returncode != 0
+        assert (
+            await client.get(
+                "/api/v1/lessons/lesson-cp-1", params={"course": "course-lifecycle-test"}
+            )
+        ).status_code == 200
+
+        # Republish via subprocess restores access immediately.
+        repub_res = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "app.cli.sync_curriculum",
+                "--curriculum-dir",
+                str(b_init_dir),
+            ],
+            cwd=str(BACKEND_DIR),
+            env=proc_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert repub_res.returncode == 0, repub_res.stderr
+        assert (
+            await client.get(
+                "/api/v1/lessons/lesson-cp-2", params={"course": "course-lifecycle-test"}
+            )
+        ).status_code == 200

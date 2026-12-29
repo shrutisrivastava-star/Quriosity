@@ -45,6 +45,7 @@ class CourseListData(BaseModel):
 
     courses: list[CourseSummary]
     curriculum_version: str | None = None
+    curriculum_generation: int = 1
     total_courses: int
     total_lessons: int
     total_required_lessons: int
@@ -92,6 +93,7 @@ class CourseDetailData(BaseModel):
     estimated_minutes: int
     sort_order: int
     curriculum_version: str
+    curriculum_generation: int = 1
     lesson_count: int
     required_lesson_count: int
     sections: list[SectionDetail]
@@ -133,6 +135,7 @@ class LessonDetailData(BaseModel):
     sources: list[dict[str, str]]
     content_blocks: list[dict[str, Any]]
     curriculum_version: str
+    curriculum_generation: int = 1
     course: CourseBreadcrumbRef
     section: SectionBreadcrumbRef
     previous_lesson: LessonNavRef | None = None

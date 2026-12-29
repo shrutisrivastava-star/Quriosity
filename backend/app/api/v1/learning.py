@@ -49,11 +49,12 @@ async def get_courses(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> ApiResponse[CourseListData]:
     """Return active published courses without full lesson bodies."""
-    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=120"
     ttl = getattr(request.app.state.settings, "curriculum_cache_ttl_seconds", 0.0)
     data = await list_published_courses(
         session, difficulty=difficulty, query=q, cache_ttl_seconds=ttl
     )
+    response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
+    response.headers["ETag"] = f'W/"curriculum-gen-{data.curriculum_generation}"'
     return ApiResponse[CourseListData](
         data=data,
         meta=ResponseMeta(request_id=get_request_id(request)),
@@ -73,9 +74,10 @@ async def get_course(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> ApiResponse[CourseDetailData]:
     """Resolve a published course by stable identifier or slug."""
-    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=120"
     ttl = getattr(request.app.state.settings, "curriculum_cache_ttl_seconds", 0.0)
     data = await get_published_course_detail(session, course_id, cache_ttl_seconds=ttl)
+    response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
+    response.headers["ETag"] = f'W/"curriculum-gen-{data.curriculum_generation}"'
     return ApiResponse[CourseDetailData](
         data=data,
         meta=ResponseMeta(request_id=get_request_id(request)),
@@ -100,11 +102,12 @@ async def get_lesson(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> ApiResponse[LessonDetailData]:
     """Resolve an active published lesson by stable identifier or slug."""
-    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=120"
     ttl = getattr(request.app.state.settings, "curriculum_cache_ttl_seconds", 0.0)
     data = await get_published_lesson_detail(
         session, lesson_id, course_ref=course, cache_ttl_seconds=ttl
     )
+    response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
+    response.headers["ETag"] = f'W/"curriculum-gen-{data.curriculum_generation}"'
     return ApiResponse[LessonDetailData](
         data=data,
         meta=ResponseMeta(request_id=get_request_id(request)),

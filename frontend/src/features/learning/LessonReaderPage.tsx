@@ -128,8 +128,15 @@ export function LessonReaderPage() {
 
         if (canReuseCourse) {
           const lessonRes = await defaultLearningApi.getLesson(lessonSlug, courseSlug, signal);
-          setLesson(lessonRes);
-          setCourse(cachedCourse);
+          if (lessonRes.curriculum_generation !== cachedCourse.curriculum_generation) {
+            const refreshedCourse = await defaultLearningApi.getCourse(courseSlug, signal);
+            loadedCourseRef.current = refreshedCourse;
+            setLesson(lessonRes);
+            setCourse(refreshedCourse);
+          } else {
+            setLesson(lessonRes);
+            setCourse(cachedCourse);
+          }
         } else {
           const [lessonRes, courseRes] = await Promise.all([
             defaultLearningApi.getLesson(lessonSlug, courseSlug, signal),
@@ -144,6 +151,7 @@ export function LessonReaderPage() {
           return;
         }
         if (err instanceof ApiClientError && err.status === 404) {
+          loadedCourseRef.current = null;
           setNotFound(true);
         } else {
           setError(err instanceof Error ? err.message : 'Unable to load lesson content.');

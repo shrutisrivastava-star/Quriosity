@@ -15,7 +15,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.db.models import Course, CurriculumVersion, Lesson, LessonCompletion, Section
+from app.db.models import (
+    Course,
+    CurriculumSyncState,
+    CurriculumVersion,
+    Lesson,
+    LessonCompletion,
+    Section,
+)
 from app.schemas.learning import (
     CourseBreadcrumbRef,
     CourseDetailData,
@@ -74,6 +81,16 @@ def _session_cache_scope(session: AsyncSession) -> int:
         return id(session.get_bind())
     except Exception:
         return 0
+
+
+async def _get_curriculum_generation(session: AsyncSession) -> int:
+    """Read committed database curriculum generation so caches never serve stale visibility."""
+    value = (
+        await session.execute(
+            select(CurriculumSyncState.generation).where(CurriculumSyncState.id == 1)
+        )
+    ).scalar_one_or_none()
+    return int(value) if value is not None else 0
 
 
 def _cache_get(key: tuple[object, ...], ttl_seconds: float) -> Any | None:
@@ -142,7 +159,14 @@ async def list_published_courses(
     norm_diff = difficulty.strip().lower() if difficulty else None
     norm_q = query.strip().lower() if query else None
 
-    cache_key = (_session_cache_scope(session), "courses", norm_diff or "", norm_q or "")
+    generation = await _get_curriculum_generation(session) if cache_ttl_seconds > 0 else 1
+    cache_key = (
+        _session_cache_scope(session),
+        "courses",
+        generation,
+        norm_diff or "",
+        norm_q or "",
+    )
     cached = _cache_get(cache_key, cache_ttl_seconds)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
@@ -192,6 +216,7 @@ async def list_published_courses(
         empty = CourseListData(
             courses=[],
             curriculum_version=None,
+            curriculum_generation=generation,
             total_courses=0,
             total_lessons=0,
             total_required_lessons=0,
@@ -276,6 +301,7 @@ async def list_published_courses(
     result = CourseListData(
         courses=summaries,
         curriculum_version=active_version,
+        curriculum_generation=generation,
         total_courses=len(courses_map),
         total_lessons=total_lessons_all,
         total_required_lessons=total_required_all,
@@ -291,7 +317,8 @@ async def get_published_course_detail(
     cache_ttl_seconds: float = 0.0,
 ) -> CourseDetailData:
     """Return an active published course with ordered sections and lesson summaries."""
-    cache_key = (_session_cache_scope(session), "course", course_ref)
+    generation = await _get_curriculum_generation(session) if cache_ttl_seconds > 0 else 1
+    cache_key = (_session_cache_scope(session), "course", generation, course_ref)
     cached = _cache_get(cache_key, cache_ttl_seconds)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
@@ -383,6 +410,7 @@ async def get_published_course_detail(
         estimated_minutes=course.estimated_minutes,
         sort_order=course.sort_order,
         curriculum_version=course.curriculum_version,
+        curriculum_generation=generation,
         lesson_count=lesson_count,
         required_lesson_count=required_count,
         sections=[
@@ -417,7 +445,8 @@ async def get_published_lesson_detail(
     2. Otherwise resolve by `Lesson.slug` among eligible lessons. When `course_ref` is
        omitted and multiple published courses share the slug, fail 409 `LESSON_SLUG_AMBIGUOUS`.
     """
-    cache_key = (_session_cache_scope(session), "lesson", lesson_ref, course_ref or "")
+    generation = await _get_curriculum_generation(session) if cache_ttl_seconds > 0 else 1
+    cache_key = (_session_cache_scope(session), "lesson", generation, lesson_ref, course_ref or "")
     cached = _cache_get(cache_key, cache_ttl_seconds)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
@@ -537,6 +566,7 @@ async def get_published_lesson_detail(
         sources=list(lesson.sources),
         content_blocks=list(lesson.content_blocks),
         curriculum_version=lesson.curriculum_version,
+        curriculum_generation=generation,
         course=CourseBreadcrumbRef(
             id=course.id,
             slug=course.slug,

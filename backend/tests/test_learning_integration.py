@@ -698,6 +698,86 @@ async def test_learning_academy_curriculum_progress_isolation_and_lifecycle() ->
                         )
                     ).scalar_one()
                     assert cnt == 1
+
+            # 6. Cross-process / separate-session cache invalidation verification with caching ON:
+            # Start an API app with curriculum_cache_ttl_seconds=60.0, warm cache, unpublish
+            # via an independent session without touching in-process cache, verify immediate 404.
+            cached_settings = Settings(
+                _env_file=None,
+                app_env="test",
+                database_required=True,
+                database_url=pooled_url,
+                database_url_direct=direct_url,
+                jwt_secret_key="a" * 64,
+                cookie_secure=False,
+                curriculum_cache_ttl_seconds=60.0,
+            )
+            cached_app = create_app(settings=cached_settings)
+            async with cached_app.router.lifespan_context(cached_app):
+                cached_transport = ASGITransport(app=cached_app)
+                async with AsyncClient(
+                    transport=cached_transport, base_url="http://testserver"
+                ) as cclient:
+                    r_warm = await cclient.get(
+                        f"/api/v1/lessons/{temp_opt_id}",
+                        params={"course": temp_course_id},
+                    )
+                    assert r_warm.status_code == 200
+                    assert r_warm.headers["cache-control"] == "public, max-age=0, must-revalidate"
+                    gen_before = r_warm.json()["data"]["curriculum_generation"]
+                    assert r_warm.headers["etag"] == f'W/"curriculum-gen-{gen_before}"'
+
+                    # Simulate a separate sync process unpublishing the lesson without calling
+                    # in-process invalidate_public_curriculum_cache().
+                    async with direct_factory() as s_other:
+                        row_opt = (
+                            await s_other.execute(select(Lesson).where(Lesson.id == temp_opt_id))
+                        ).scalar_one()
+                        row_opt.is_published = False
+                        await s_other.commit()
+
+                    r_after = await cclient.get(
+                        f"/api/v1/lessons/{temp_opt_id}",
+                        params={"course": temp_course_id},
+                    )
+                    assert r_after.status_code == 404
+                    r_course_after = await cclient.get(f"/api/v1/courses/{temp_course_id}")
+                    assert r_course_after.status_code == 200
+                    ov_ids_after = [
+                        ls["id"]
+                        for sec in r_course_after.json()["data"]["sections"]
+                        for ls in sec["lessons"]
+                    ]
+                    assert temp_opt_id not in ov_ids_after
+                    assert r_course_after.json()["data"]["curriculum_generation"] > gen_before
+
+                    # Rolled-back failed update must not break valid cached visibility.
+                    async with direct_factory() as s_fail:
+                        row_opt_fail = (
+                            await s_fail.execute(select(Lesson).where(Lesson.id == temp_opt_id))
+                        ).scalar_one()
+                        row_opt_fail.is_published = True
+                        await s_fail.rollback()
+                    assert (
+                        await cclient.get(
+                            f"/api/v1/lessons/{temp_opt_id}",
+                            params={"course": temp_course_id},
+                        )
+                    ).status_code == 404
+
+                    # Republishing via separate session immediately restores visibility.
+                    async with direct_factory() as s_repub:
+                        row_opt_pub = (
+                            await s_repub.execute(select(Lesson).where(Lesson.id == temp_opt_id))
+                        ).scalar_one()
+                        row_opt_pub.is_published = True
+                        await s_repub.commit()
+                    r_restored = await cclient.get(
+                        f"/api/v1/lessons/{temp_opt_id}",
+                        params={"course": temp_course_id},
+                    )
+                    assert r_restored.status_code == 200
+                    assert r_restored.json()["data"]["curriculum_generation"] > gen_before
     finally:
         # Clean up ONLY synthetic records created by this test run.
         async with direct_factory() as s:

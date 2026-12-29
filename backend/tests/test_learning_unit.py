@@ -231,12 +231,15 @@ def test_public_curriculum_cache_hit_ttl_isolation_and_invalidation(
     now = 100.0
     monkeypatch.setattr("app.services.learning_service.time.monotonic", lambda: now)
 
-    key_a = (1, "courses", "", "")
-    key_b = (2, "courses", "", "")
+    key_a = (1, "courses", 1, "", "")
+    key_a_next_gen = (1, "courses", 2, "", "")
+    key_b = (2, "courses", 1, "", "")
     assert _cache_get(key_a, ttl_seconds=60.0) is None
 
     _cache_set(key_a, {"v": "a"}, ttl_seconds=60.0)
     assert _cache_get(key_a, ttl_seconds=60.0) == {"v": "a"}
+    # Generation advancement immediately misses even within the same process/engine.
+    assert _cache_get(key_a_next_gen, ttl_seconds=60.0) is None
     assert _cache_get(key_b, ttl_seconds=60.0) is None
     # Disabled cache (ttl <= 0) never serves stale entries.
     assert _cache_get(key_a, ttl_seconds=0.0) is None

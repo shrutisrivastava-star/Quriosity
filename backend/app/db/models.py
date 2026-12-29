@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -522,3 +523,24 @@ class LessonCompletion(Base):
         UniqueConstraint("user_id", "lesson_id", name="uq_lesson_completions_user_lesson"),
         Index("ix_lesson_completions_user_completed", "user_id", "completed_at"),
     )
+
+
+class CurriculumSyncState(Base):
+    """Singleton database generation counter for cross-process curriculum cache invalidation."""
+
+    __tablename__ = "curriculum_sync_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    generation: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        default=1,
+        server_default="1",
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    __table_args__ = (CheckConstraint("id = 1", name="curriculum_sync_state_singleton"),)
