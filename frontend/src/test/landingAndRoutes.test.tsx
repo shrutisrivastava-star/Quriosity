@@ -66,7 +66,8 @@ describe('Public landing experience, shell navigation, and V1 route boundaries',
     expect(screen.getByRole('button', { name: /Select state \|0⟩/i })).toHaveFocus();
 
     await user.click(screen.getByRole('button', { name: 'Explore the lab' }));
-    expect(screen.getByRole('heading', { name: 'Quantum Circuit Studio' })).toBeInTheDocument();
+    expect(await screen.findByText('Quantum Circuit Studio')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Untitled Circuit' })).toBeInTheDocument();
   });
 
   it('renders all six V1 desktop navigation items and protects /workspace for unauthenticated visitors', async () => {

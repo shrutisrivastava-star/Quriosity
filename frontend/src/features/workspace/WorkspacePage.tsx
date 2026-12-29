@@ -1,16 +1,20 @@
-import { useState } from 'react';
-import { ArrowRight, Code2, Cpu, GraduationCap, LogOut } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowRight, Code2, Cpu, GraduationCap, LogOut, Pencil, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Stack } from '../../components/layout';
 import {
   Badge,
   Button,
+  ConfirmDialog,
+  Dialog,
   EmptyState,
+  Input,
   PageHeading,
   Surface,
   TextLink,
   useToast,
 } from '../../components/ui';
+import { defaultStudioApi, type SavedArtifactSummary } from '../../lib/api/studio';
 import { useAuth } from '../../lib/auth/useAuth';
 import { useProgress } from '../../lib/learning/useProgress';
 
@@ -26,9 +30,22 @@ function formatMemberSince(isoTimestamp: string): string {
   }).format(parsed);
 }
 
+function formatUpdatedAt(isoTimestamp: string): string {
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) {
+    return 'Recently updated';
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(parsed);
+}
+
 export function WorkspacePage() {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, isAuthenticated, withAccessToken, logout } = useAuth();
   const {
     progress,
     isLoading: progressLoading,
@@ -38,6 +55,65 @@ export function WorkspacePage() {
   const { pushToast } = useToast();
   const [signingOut, setSigningOut] = useState(false);
 
+  const [circuits, setCircuits] = useState<SavedArtifactSummary[]>([]);
+  const [circuitsLoading, setCircuitsLoading] = useState(true);
+  const [circuitsError, setCircuitsError] = useState<string | null>(null);
+
+  const [renameTarget, setRenameTarget] = useState<SavedArtifactSummary | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<SavedArtifactSummary | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+
+  const loadCircuits = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!isAuthenticated || !user) {
+        setCircuits([]);
+        setCircuitsLoading(false);
+        return;
+      }
+      const expectedUserId = user.id;
+      setCircuitsLoading(true);
+      setCircuitsError(null);
+      try {
+        const res = await withAccessToken((token) =>
+          defaultStudioApi.listMyCircuits(token, { limit: 50, offset: 0 }, signal),
+        );
+        if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
+        setCircuits(res.items);
+      } catch (err) {
+        if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
+        setCircuitsError(err instanceof Error ? err.message : 'Unable to load saved circuits.');
+      } finally {
+        if (!signal?.aborted) {
+          setCircuitsLoading(false);
+        }
+      }
+    },
+    [isAuthenticated, user, withAccessToken],
+  );
+
+  // Immediately invalidate cached private circuits when authenticated user changes.
+  useEffect(() => {
+    const nextUid = isAuthenticated && user ? user.id : null;
+    if (activeUserIdRef.current !== nextUid) {
+      activeUserIdRef.current = nextUid;
+      setCircuits([]);
+      setCircuitsError(null);
+    }
+    if (!nextUid) {
+      setCircuitsLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    void loadCircuits(controller.signal);
+    return () => controller.abort();
+  }, [isAuthenticated, user, loadCircuits]);
+
   if (!user) {
     return null;
   }
@@ -46,6 +122,7 @@ export function WorkspacePage() {
     setSigningOut(true);
     try {
       await logout();
+      setCircuits([]);
       pushToast({
         title: 'Signed out',
         description: 'Your active session has been closed across tabs.',
@@ -53,6 +130,7 @@ export function WorkspacePage() {
       });
       navigate('/auth/login', { replace: true });
     } catch {
+      setCircuits([]);
       pushToast({
         title: 'Signed out locally',
         description:
@@ -62,6 +140,61 @@ export function WorkspacePage() {
       navigate('/auth/login', { replace: true });
     } finally {
       setSigningOut(false);
+    }
+  }
+
+  async function handleRenameSubmit() {
+    if (!renameTarget) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setRenameError('Enter a non-empty circuit name.');
+      return;
+    }
+    setRenameBusy(true);
+    setRenameError(null);
+    try {
+      const updated = await withAccessToken((token) =>
+        defaultStudioApi.updateCircuitArtifact(token, renameTarget.id, {
+          expected_revision: renameTarget.revision,
+          name: trimmed,
+        }),
+      );
+      setCircuits((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setRenameTarget(null);
+      pushToast({
+        title: 'Circuit renamed',
+        description: `Renamed to "${updated.name}".`,
+        tone: 'success',
+      });
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : 'Unable to rename circuit.');
+    } finally {
+      setRenameBusy(false);
+    }
+  }
+
+  async function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    try {
+      await withAccessToken((token) =>
+        defaultStudioApi.deleteCircuitArtifact(token, deleteTarget.id),
+      );
+      setCircuits((prev) => prev.filter((item) => item.id !== deleteTarget.id));
+      pushToast({
+        title: 'Circuit deleted',
+        description: `"${deleteTarget.name}" has been removed.`,
+        tone: 'info',
+      });
+      setDeleteTarget(null);
+    } catch (err) {
+      pushToast({
+        title: 'Delete failed',
+        description: err instanceof Error ? err.message : 'Could not delete circuit.',
+        tone: 'danger',
+      });
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -130,17 +263,108 @@ export function WorkspacePage() {
           </h2>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <EmptyState
-              icon={<Cpu aria-hidden="true" className="h-5 w-5" />}
-              title="No saved circuits yet"
-              description="Saved quantum circuits from Circuit Studio will appear here once circuit authoring and storage open."
-              action={
-                <TextLink to="/studio">
-                  Open Circuit Studio
-                  <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-                </TextLink>
-              }
-            />
+            {/* Saved Quantum Circuits */}
+            {circuitsLoading ? (
+              <Surface tone="raised" padded="standard" className="flex flex-col gap-3">
+                <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-coral)] uppercase">
+                  <Cpu aria-hidden="true" className="h-4 w-4" />
+                  <span>Saved Circuits</span>
+                </div>
+                <p className="m-0 text-[length:var(--q-text-body-sm)] text-[var(--q-text-secondary)]">
+                  Loading saved quantum circuits…
+                </p>
+              </Surface>
+            ) : circuitsError ? (
+              <Surface tone="raised" padded="standard" className="flex flex-col gap-3">
+                <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-coral)] uppercase">
+                  <Cpu aria-hidden="true" className="h-4 w-4" />
+                  <span>Saved Circuits</span>
+                </div>
+                <p className="m-0 text-[length:var(--q-text-body-sm)] text-[var(--q-status-danger)]">
+                  {circuitsError}
+                </p>
+                <div>
+                  <Button variant="secondary" size="compact" onClick={() => void loadCircuits()}>
+                    Retry
+                  </Button>
+                </div>
+              </Surface>
+            ) : circuits.length === 0 ? (
+              <EmptyState
+                icon={<Cpu aria-hidden="true" className="h-5 w-5" />}
+                title="No saved circuits yet"
+                description="Build and save quantum circuits in Circuit Studio to reopen, rename, or update them here."
+                action={
+                  <TextLink to="/studio">
+                    Open Circuit Studio
+                    <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  </TextLink>
+                }
+              />
+            ) : (
+              <Surface tone="raised" padded="standard" className="flex flex-col gap-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-coral)] uppercase">
+                    <Cpu aria-hidden="true" className="h-4 w-4" />
+                    <span>Saved Circuits ({circuits.length})</span>
+                  </div>
+                  <TextLink to="/studio" subtle className="font-mono text-xs">
+                    New →
+                  </TextLink>
+                </div>
+
+                <ul className="m-0 list-none divide-y divide-[var(--q-border-subtle)] p-0">
+                  {circuits.map((art) => (
+                    <li key={art.id} className="space-y-2 py-2.5 first:pt-0 last:pb-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <TextLink
+                            to={`/studio/circuits/${art.id}`}
+                            className="block truncate font-sans text-sm font-medium text-[var(--q-text-primary)]"
+                          >
+                            {art.name}
+                          </TextLink>
+                          <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--q-text-tertiary)]">
+                            {art.summary
+                              ? `${art.summary.num_qubits}q · ${art.summary.gate_count} gates · ${art.summary.measurement_count} meas · rev ${art.revision}`
+                              : `IR v${art.schema_version} · rev ${art.revision}`}{' '}
+                            · {formatUpdatedAt(art.updated_at)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <TextLink to={`/studio/circuits/${art.id}`} className="font-mono text-xs">
+                          Open
+                        </TextLink>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenameTarget(art);
+                            setRenameValue(art.name);
+                            setRenameError(null);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs text-[var(--q-text-secondary)] hover:bg-[var(--q-surface-interactive)] hover:text-[var(--q-text-primary)]"
+                          aria-label={`Rename ${art.name}`}
+                        >
+                          <Pencil aria-hidden="true" className="h-3 w-3" />
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(art)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs text-[var(--q-status-danger)] hover:bg-[var(--q-status-danger-bg)]"
+                          aria-label={`Delete ${art.name}`}
+                        >
+                          <Trash2 aria-hidden="true" className="h-3 w-3" />
+                          Delete
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Surface>
+            )}
 
             <EmptyState
               icon={<Code2 aria-hidden="true" className="h-5 w-5" />}
@@ -219,6 +443,63 @@ export function WorkspacePage() {
           </div>
         </div>
       </Stack>
+
+      <Dialog
+        open={renameTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(null);
+        }}
+        title="Rename saved circuit"
+        description="Update the circuit title stored in your personal workspace."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRenameTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={renameBusy}
+              loadingLabel="Saving…"
+              onClick={() => void handleRenameSubmit()}
+            >
+              Save name
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2">
+          <label
+            htmlFor="workspace-rename-input"
+            className="block font-mono text-xs text-[var(--q-text-secondary)]"
+          >
+            Circuit name
+          </label>
+          <Input
+            id="workspace-rename-input"
+            aria-label="New circuit name"
+            value={renameValue}
+            maxLength={120}
+            onChange={(e) => setRenameValue(e.target.value)}
+          />
+          {renameError && (
+            <p role="alert" className="m-0 text-xs text-[var(--q-status-danger)]">
+              {renameError}
+            </p>
+          )}
+        </div>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title={`Delete "${deleteTarget?.name ?? 'circuit'}"?`}
+        description="This permanently removes the saved circuit from your workspace and cannot be undone."
+        confirmLabel={deleteBusy ? 'Deleting…' : 'Delete circuit'}
+        confirmVariant="destructive"
+        onConfirm={() => void handleDeleteConfirm()}
+      />
     </section>
   );
 }

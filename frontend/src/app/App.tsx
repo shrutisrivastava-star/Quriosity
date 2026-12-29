@@ -28,6 +28,11 @@ const LessonReaderPage = lazy(() =>
     default: m.LessonReaderPage,
   })),
 );
+const StudioPage = lazy(() =>
+  import('../features/studio/StudioPage').then((m) => ({
+    default: m.StudioPage,
+  })),
+);
 
 // Statically gated by import.meta.env.DEV so Vite/Rollup excludes dev-only routes from production builds.
 const DevDesignReferencePage = import.meta.env.DEV
@@ -111,8 +116,20 @@ export function App({ enableDevRoutes = import.meta.env.DEV }: AppProps) {
               <Route
                 path="/studio"
                 element={
-                  <AppShell width="reading">
-                    <FeatureEntryPage {...PUBLIC_FEATURE_ENTRIES.studio} />
+                  <AppShell width="wide">
+                    <Suspense fallback={<LoadingState label="Loading Quantum Circuit Studio…" />}>
+                      <StudioPage />
+                    </Suspense>
+                  </AppShell>
+                }
+              />
+              <Route
+                path="/studio/circuits/:circuitId"
+                element={
+                  <AppShell width="wide">
+                    <Suspense fallback={<LoadingState label="Loading Quantum Circuit Studio…" />}>
+                      <StudioPage />
+                    </Suspense>
                   </AppShell>
                 }
               />

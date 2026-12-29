@@ -1,5 +1,5 @@
-import { AlertTriangle, BookOpen, CheckCircle2, Info, Lightbulb } from 'lucide-react';
-import { Surface } from '../../../components/ui';
+import { AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Info, Lightbulb } from 'lucide-react';
+import { Surface, TextLink } from '../../../components/ui';
 import type { FurtherReadingItem, LessonContentBlock } from '../../../lib/learning/types';
 import { EntanglementCorrelationDemo } from './demos/EntanglementCorrelationDemo';
 import { SingleQubitGateExplorerDemo } from './demos/SingleQubitGateExplorerDemo';
@@ -261,35 +261,40 @@ export function LessonContentRenderer({ blocks }: { blocks: LessonContentBlock[]
               />
             );
 
-          case 'interactive_demo':
-            if (block.demo_id === 'superposition-measurement') {
-              return (
-                <SuperpositionMeasurementDemo
-                  key={idx}
-                  title={block.title}
-                  description={block.description}
-                />
-              );
-            }
-            if (block.demo_id === 'single-qubit-gate-explorer') {
-              return (
-                <SingleQubitGateExplorerDemo
-                  key={idx}
-                  title={block.title}
-                  description={block.description}
-                />
-              );
-            }
-            if (block.demo_id === 'entanglement-correlation') {
-              return (
-                <EntanglementCorrelationDemo
-                  key={idx}
-                  title={block.title}
-                  description={block.description}
-                />
-              );
-            }
-            return null;
+          case 'interactive_demo': {
+            const studioExample =
+              block.demo_id === 'superposition-measurement'
+                ? 'hadamard'
+                : block.demo_id === 'single-qubit-gate-explorer'
+                  ? 'rotation'
+                  : block.demo_id === 'entanglement-correlation'
+                    ? 'bell-state'
+                    : null;
+
+            const demoNode =
+              block.demo_id === 'superposition-measurement' ? (
+                <SuperpositionMeasurementDemo title={block.title} description={block.description} />
+              ) : block.demo_id === 'single-qubit-gate-explorer' ? (
+                <SingleQubitGateExplorerDemo title={block.title} description={block.description} />
+              ) : block.demo_id === 'entanglement-correlation' ? (
+                <EntanglementCorrelationDemo title={block.title} description={block.description} />
+              ) : null;
+
+            if (!demoNode) return null;
+            return (
+              <div key={idx} className="space-y-2">
+                {demoNode}
+                {studioExample && (
+                  <div className="flex justify-end">
+                    <TextLink to={`/studio?example=${studioExample}`} className="font-mono text-xs">
+                      Open compatible circuit in Circuit Studio
+                      <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                    </TextLink>
+                  </div>
+                )}
+              </div>
+            );
+          }
 
           case 'summary':
             return (

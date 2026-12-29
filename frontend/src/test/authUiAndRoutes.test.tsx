@@ -85,6 +85,9 @@ describe('Phase 0E authentication UI, protected workspace, and navigation state'
         }
         return jsonResponse(makeEnvelope(makeAuthResponse(body.display_name, body.email)), 201);
       }
+      if (url.includes('/me/artifacts')) {
+        return jsonResponse(makeEnvelope({ items: [], total: 0, limit: 50, offset: 0 }));
+      }
       return jsonResponse(makeEnvelope(null, { code: 'NOT_FOUND', message: 'Not found' }), 404);
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(fetchMock as typeof fetch);
@@ -134,7 +137,7 @@ describe('Phase 0E authentication UI, protected workspace, and navigation state'
       await screen.findByRole('heading', { name: /Welcome, Ada Lovelace/i }),
     ).toBeInTheDocument();
     expect(screen.getByText('ada.new@quriosity.org')).toBeInTheDocument();
-    expect(screen.getByText('No saved circuits yet')).toBeInTheDocument();
+    expect(await screen.findByText('No saved circuits yet')).toBeInTheDocument();
 
     // Confirm zero JWTs / tokens exist in Web Storage
     expect(JSON.stringify(window.localStorage)).not.toContain('eyJ');
@@ -182,6 +185,9 @@ describe('Phase 0E authentication UI, protected workspace, and navigation state'
       if (url.endsWith('/auth/logout')) {
         cookieActive = false;
         return jsonResponse(makeEnvelope({ revoked: true }));
+      }
+      if (url.includes('/me/artifacts')) {
+        return jsonResponse(makeEnvelope({ items: [], total: 0, limit: 50, offset: 0 }));
       }
       return jsonResponse(makeEnvelope(null, { code: 'NOT_FOUND', message: 'Not found' }), 404);
     });

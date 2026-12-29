@@ -1,22 +1,9 @@
 import type { FeatureEntryProps } from './FeatureEntryPage';
 
 export const PUBLIC_FEATURE_ENTRIES: Record<
-  'studio' | 'code-lab' | 'visualize' | 'mentor',
+  'code-lab' | 'visualize' | 'mentor',
   FeatureEntryProps
 > = {
-  studio: {
-    eyebrow: 'Circuit Studio',
-    title: 'Quantum Circuit Studio',
-    description:
-      'Visual circuit workspace for constructing quantum circuits with a clean circuit representation and deterministic validation.',
-    accessNote:
-      'Circuit Studio is currently under development. Interactive gate placement, circuit validation, and Qiskit code generation are being prepared, and no circuit persistence or simulator execution runs here yet.',
-    plannedCapabilities: [
-      'Configurable qubit and classical-bit wires with standard gates (X, Y, Z, H, S, T, RX, RY, RZ, CX, CZ, SWAP, Toffoli, measurement).',
-      'Deterministic parameter and structural validation before execution.',
-      'Undo/redo editing and visual-to-Qiskit code generation.',
-    ],
-  },
   'code-lab': {
     eyebrow: 'Code Lab',
     title: 'Python & Qiskit Code Lab',

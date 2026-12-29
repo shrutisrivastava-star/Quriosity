@@ -71,10 +71,10 @@ export function AcademyLabSection() {
             {/* Technical Quantum Laboratory panel (distinct instrument composition) */}
             <InstrumentPanel
               title="Quantum Laboratory"
-              meta="COMING SOON"
+              meta="STUDIO LIVE"
               actions={
                 <span className="font-mono text-[11px] text-[var(--q-text-tertiary)]">
-                  Qiskit Aer target
+                  Canonical IR v1.0
                 </span>
               }
             >
@@ -94,10 +94,10 @@ export function AcademyLabSection() {
                 <div className="divide-y divide-[var(--q-border-subtle)] border-y border-[var(--q-border-subtle)]">
                   <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                     <span className="font-mono text-xs text-[var(--q-text-primary)]">
-                      Circuit Studio
+                      Circuit Studio · Active
                     </span>
-                    <TextLink to="/studio" subtle className="font-mono text-xs">
-                      /studio →
+                    <TextLink to="/studio" className="font-mono text-xs">
+                      Open Studio →
                     </TextLink>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">

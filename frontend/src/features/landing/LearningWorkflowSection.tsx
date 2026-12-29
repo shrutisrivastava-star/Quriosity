@@ -15,14 +15,14 @@ const WORKFLOW_STAGES: readonly WorkflowStage[] = [
     title: 'Learn',
     description:
       'Study structured quantum concepts with clear notation and conceptual demonstrations.',
-    availability: 'planned',
+    availability: 'live',
   },
   {
     step: '02',
     title: 'Build',
     description:
-      'Construct quantum circuits visually or express gates in supported Python/Qiskit code.',
-    availability: 'planned',
+      'Construct quantum circuits visually with Canonical IR v1, validation, and Qiskit codegen.',
+    availability: 'live',
   },
   {
     step: '03',
@@ -139,7 +139,11 @@ export function LearningWorkflowSection() {
                           isLive ? 'text-[var(--q-coral)]' : 'text-[var(--q-text-tertiary)]',
                         )}
                       >
-                        {isLive ? 'Interactive preview active' : 'Coming soon'}
+                        {stage.step === '01' || stage.step === '02'
+                          ? 'Available now'
+                          : isLive
+                            ? 'Interactive preview active'
+                            : 'Coming soon'}
                       </p>
                     </li>
                   );
