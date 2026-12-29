@@ -223,6 +223,12 @@ class Settings(BaseSettings):
     auth_rate_limit_window_seconds: int = 60
     curriculum_cache_ttl_seconds: float = 60.0
 
+    # Configurable Circuit Studio / IR v1 safety limits (provisional until Phase 3).
+    circuit_max_qubits: int = 16
+    circuit_max_clbits: int = 16
+    circuit_max_operations: int = 500
+    circuit_max_payload_bytes: int = 131_072
+
     _ephemeral_dev_jwt_secret: str | None = PrivateAttr(default=None)
 
     @field_validator("cors_origins", mode="before")
