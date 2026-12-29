@@ -49,6 +49,7 @@ All specifications and architectural standards are preserved in the `docs/` dire
 | [`docs/design.md`](./docs/design.md) | Frontend design specification, design tokens, color palette, typography, routes, and component architecture. |
 | [`docs/phase-tracker.md`](./docs/phase-tracker.md) | Operational progress tracker, phase completion gates, blockers, and test evidence log. |
 | [`docs/curriculum-authoring.md`](./docs/curriculum-authoring.md) | Phase 1 curriculum authoring, safe LaTeX, idempotent sync CLI, completion rules, and API guide. |
+| [`docs/canonical-circuit-ir.md`](./docs/canonical-circuit-ir.md) | Phase 2 Canonical Circuit IR v1.0 schema specification, 14-gate registry, deterministic validation, Qiskit codegen, and migration rules. |
 | [`docs/decisions/architecture-decisions.md`](./docs/decisions/architecture-decisions.md) | Architecture Decision Records (ADRs 001 through 009). |
 | [`docs/prd-publication.md`](./docs/prd-publication.md) | High-level stakeholder and publication PRD describing vision, SIH alignment, and future roadmap. |
 
@@ -59,8 +60,8 @@ All specifications and architectural standards are preserved in the `docs/` dire
 Implementation is executed in nine strict sequential phases. Features from later phases or V2 backlogs are strictly barred from earlier phases:
 
 - [x] **Phase 0 — Foundation and Design System** *(Ready for owner review — `QUR-P0A-001` through `QUR-P0F-001`)*: Project structure, React 19/Vite/Tailwind v4 design system, landing page, FastAPI modular monolith, Psycopg 3 + SQLAlchemy async Neon PostgreSQL (`sslmode=verify-full`, `channel_binding=require`), Alembic migrations (`20261226_0002`), Argon2id + PyJWT session-aware authentication, Web Locks + `BroadcastChannel` multi-tab sync, CI workflow, and automated unit/integration/E2E suites.
-- [ ] **Phase 1 — Learning Academy** *(Ready for owner review — `QUR-P1-001`)*: Version-controlled curriculum (`3` courses, `6` sections, `16` lessons), Alembic migrations `20261227_0003` -> `20261228_0004`, idempotent sync CLI (with section retirement & strict public-lesson validation), `/api/v1/courses`, `/api/v1/lessons` (ID-first & ambiguous-slug `409` protection), `/api/v1/lessons/{id}/completion` (canonical ID-only), `/api/v1/me/progress`, bounded TTL curriculum caching + `Cache-Control`, lazy-loaded KaTeX rendering (`ADR-009`), 3 illustrative interactive quantum demonstrations, accessible responsive Learning Academy UI (`/learn`, `/learn/:courseSlug`, `/learn/:courseSlug/:lessonSlug`), and real Workspace progress totals.
-- [ ] **Phase 2 — Quantum Circuit Studio**: Canonical IR v1, graphical circuit canvas, gate registry, parameter editing, deterministic validation, undo/redo, save/load.
+- [x] **Phase 1 — Learning Academy** *(Ready for owner review — `QUR-P1-001`; cross-process DB generation cache invalidation follow-up resolved in Phase 2)*: Version-controlled curriculum (`3` courses, `6` sections, `16` lessons), Alembic migrations `20261227_0003` -> `20261229_0005` (`curriculum_sync_state` + DB triggers + `Cache-Control: public, max-age=0, must-revalidate`), idempotent sync CLI, `/api/v1/courses`, `/api/v1/lessons` (ID-first & ambiguous-slug `409` protection), `/api/v1/lessons/{id}/completion`, `/api/v1/me/progress`, lazy-loaded KaTeX rendering (`ADR-009`), 3 interactive demos, responsive Learning Academy UI, and Workspace progress totals.
+- [x] **Phase 2 — Quantum Circuit Studio** *(Ready for owner review — `QUR-P2-001`)*: `ADR-004 Accepted` Canonical Circuit IR v1.0 (`shared/circuit-ir/` schema + 14-gate registry + 28 valid/invalid fixtures), deterministic backend validator (`/api/v1/circuits/validate`) and Qiskit Python generator (`/api/v1/circuits/to-qiskit`), PostgreSQL `saved_artifacts` (`20261229_0006`) owner-scoped CRUD (`/api/v1/me/artifacts`, `/api/v1/artifacts/{id}`) with optimistic locking (`409 ARTIFACT_REVISION_CONFLICT`), `Cache-Control: no-store`, interactive SVG Circuit Studio (`/studio`, `/studio/circuits/:circuitId`), safe non-`eval` symbolic radian parser, 100-step undo/redo, guest draft preservation across sign-in, starter examples, and live My Workspace CRUD integration.
 - [ ] **Phase 3 — Simulation Engine & Code Lab**: Isolated worker, Qiskit Aer simulation (statevector + shot-based), Python editor, AST-based code-to-circuit parser, run metadata.
 - [ ] **Phase 4 — Visualization Lab**: Histograms, statevector amplitude inspections, Bloch sphere, multi-qubit representations, stepwise transitions.
 - [ ] **Phase 5 — AI Quantum Intelligence**: Context-grounded AI Mentor, dedicated Circuit Explainer, deterministic-first Circuit Debugger, correction preview.
@@ -136,6 +137,7 @@ Vite proxies `/api` requests to `http://127.0.0.1:8000`.
 
 - Frontend: `http://127.0.0.1:5173/`
 - Learning Academy: `http://127.0.0.1:5173/learn`
+- Quantum Circuit Studio: `http://127.0.0.1:5173/studio`
 - Dev backend health UI: `http://127.0.0.1:5173/__health` (dev-only; 404 in production builds)
 - Dev design system reference: `http://127.0.0.1:5173/__design` (dev-only; 404 in production builds)
 - Backend liveness: `http://127.0.0.1:8000/api/v1/health/live`

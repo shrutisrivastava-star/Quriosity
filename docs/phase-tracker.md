@@ -51,15 +51,15 @@ Deliver a responsive quantum learning and experimentation platform that supports
 | Deferred | Explicitly moved out of V1 scope with owner approval |
 
 **Baseline status for every phase:** Not started.  
-**Current phase:** Phase 1 — Learning Academy (`QUR-P1-001` — Ready for review).  
+**Current phase:** Phase 2 — Quantum Circuit Studio (`QUR-P2-001` — Ready for review).  
 
 ## 4. Phase overview
 
 | Phase | Name | Main outcome | Baseline status | Exit gate |
 |---:|---|---|---|---|
 | 0 | Foundation and design system | Running application foundation, navigation, auth/data direction, design system, tests | Ready for review | Frontend/API run locally; migrations/configuration work; baseline tests pass |
-| 1 | Learning Academy | Public curriculum, lesson viewer, notation, demonstrations, persisted completion | Ready for review | Lessons render; lesson completion persists; course/lesson totals are correct |
-| 2 | Quantum Circuit Studio | Canonical circuit model, visual editor, gate library, validation, saved circuits | Not started | Learner builds, validates, saves, reopens, and edits a circuit |
+| 1 | Learning Academy | Public curriculum, lesson viewer, notation, demonstrations, persisted completion | Ready for review | Lessons render; lesson completion persists; course/lesson totals are correct *(cross-process cache follow-up resolved in Phase 2)* |
+| 2 | Quantum Circuit Studio | Canonical circuit model, visual editor, gate library, validation, codegen, saved circuits | Ready for review | Learner builds, validates, exports Qiskit code, saves, reopens, and edits a circuit |
 | 3 | Simulation Engine and Code Lab | Qiskit Aer, Code Lab, isolated workers, supported conversions | Not started | Supported circuit/code executes for real; isolation and result tests pass |
 | 4 | Visualization Lab | Statevector, Bloch sphere, probabilities, histograms, stepwise views | Not started | Visualizations match mathematical expectations and known-answer tests |
 | 5 | AI Quantum Intelligence | Mentor, Explainer, Debugger, retrieval, grounded context | Not started | AI uses actual context; validator precedes debugging; no invented run data |
@@ -138,29 +138,29 @@ Deliver a responsive quantum learning and experimentation platform that supports
 
 **In scope**
 
-- [ ] Finalize and version the canonical circuit IR through an ADR.
-- [ ] Define gate identifiers, operand order, rotation units, measurement semantics, and schema migration policy.
-- [ ] Implement circuit serialization/deserialization and valid/invalid fixtures.
-- [ ] Implement qubit and classical-bit creation/removal rules.
-- [ ] Implement initial gate registry: X, Y, Z, H, S, T, RX, RY, RZ, CNOT, CZ, SWAP, Toffoli, measurement.
-- [ ] Implement visual gate placement, ordering, configuration, movement, and removal.
-- [ ] Implement deterministic structural and parameter validation.
-- [ ] Implement undo, redo, clear, and reset.
-- [ ] Implement save/load/rename/update/delete with owner checks for authenticated users.
-- [ ] Add unsaved-change and validation feedback states.
-- [ ] Implement circuit-to-Qiskit code generation for supported IR operations.
+- [x] Finalize and version the canonical circuit IR through an ADR. *(Evidence: `ADR-004 Accepted` in `docs/decisions/architecture-decisions.md`; `docs/canonical-circuit-ir.md`; `shared/circuit-ir/circuit-ir.v1.schema.json`)*
+- [x] Define gate identifiers, operand order, rotation units, measurement semantics, and schema migration policy. *(Evidence: `shared/circuit-ir/gate-registry.v1.json`, `docs/canonical-circuit-ir.md`)*
+- [x] Implement circuit serialization/deserialization and valid/invalid fixtures. *(Evidence: `12` valid + `16` invalid shared fixtures under `shared/circuit-ir/fixtures/` + `manifest.json`; parity verified by `backend/tests/test_circuits_unit.py` and `frontend/src/test/circuitDomainAndParity.test.ts`)*
+- [x] Implement qubit and classical-bit creation/removal rules. *(Evidence: `addQubit`/`removeQubit`/`addClbit`/`removeClbit` in `frontend/src/features/studio/circuitIr.ts`, wire cascade confirmation guard & index remapping in `StudioPage.tsx`)*
+- [x] Implement initial gate registry: X, Y, Z, H, S, T, RX, RY, RZ, CNOT, CZ, SWAP, Toffoli, measurement. *(Evidence: 14-gate authoritative registry in `shared/circuit-ir/gate-registry.v1.json`, `backend/app/circuits/registry.py`, `GatePalette.tsx`)*
+- [x] Implement visual gate placement, ordering, configuration, movement, and removal. *(Evidence: `CircuitCanvas.tsx`, `GateInspector.tsx`, drag-and-drop + click/keyboard placement + guided multi-qubit & measurement mapping + SVG pointer-drag threshold)*
+- [x] Implement deterministic structural and parameter validation. *(Evidence: `backend/app/circuits/validator.py`, `POST /api/v1/circuits/validate`, `frontend/src/features/studio/circuitValidator.ts`, safe recursive-descent `angleParser.ts`)*
+- [x] Implement undo, redo, clear, and reset. *(Evidence: `frontend/src/features/studio/studioReducer.ts` with bounded 100-step immutable history and baseline cleanliness tracking)*
+- [x] Implement save/load/rename/update/delete with owner checks for authenticated users. *(Evidence: `20261229_0006_saved_artifacts.py`, `backend/app/services/artifact_service.py`, `backend/app/api/v1/artifacts.py`, `409 ARTIFACT_REVISION_CONFLICT`, `Cache-Control: no-store`, `WorkspacePage.tsx`, `test_artifacts_unit.py`, `test_artifacts_integration.py`)*
+- [x] Add unsaved-change and validation feedback states. *(Evidence: `StudioPage.tsx` `beforeunload` + navigation `ConfirmDialog`, `ValidationCodePanel.tsx`, `503` draft-retention & `409` conflict recovery banners)*
+- [x] Implement circuit-to-Qiskit code generation for supported IR operations. *(Evidence: `backend/app/circuits/qiskit_codegen.py`, `POST /api/v1/circuits/to-qiskit`, `ValidationCodePanel.tsx` Copy / Download `.py` / Export `.qir.json`, AST parity verified in `test_circuits_unit.py`)*
 
 **Exit criteria**
 
-- [ ] Circuit schema fixtures round-trip without loss.
-- [ ] Gate placement and parameter editing behave consistently.
-- [ ] Invalid references and invalid parameters are rejected deterministically.
-- [ ] Undo/redo and reset behavior pass tests.
-- [ ] Saved circuits can be reopened and edited by their owner.
-- [ ] Cross-user read/update/delete attempts are rejected.
-- [ ] Generated code matches supported IR gate order and semantics.
+- [x] Circuit schema fixtures round-trip without loss. *(Evidence: `test_circuits_unit.py` + `circuitDomainAndParity.test.ts` — 28/28 shared fixtures round-tripped cleanly)*
+- [x] Gate placement and parameter editing behave consistently. *(Evidence: `circuitStudioUi.test.tsx` + Chromium E2E `scripts/run_p2_browser_e2e.py` incl. `hasTouch: true` mobile placement)*
+- [x] Invalid references and invalid parameters are rejected deterministically. *(Evidence: `16` invalid shared fixtures + `BadExpr` rejection in `angleParser.ts` & `validator.py`)*
+- [x] Undo/redo and reset behavior pass tests. *(Evidence: `circuitDomainAndParity.test.ts`, `circuitStudioUi.test.tsx`, Chromium E2E)*
+- [x] Saved circuits can be reopened and edited by their owner. *(Evidence: `test_artifacts_integration.py` on live Neon + Chromium hard-reload & Workspace reopen checks)*
+- [x] Cross-user read/update/delete attempts are rejected. *(Evidence: `test_artifacts_integration.py` 2-user isolation `404` + Chromium isolated User B browser context check)*
+- [x] Generated code matches supported IR gate order and semantics. *(Evidence: AST `qc.<op>` call parity checks in `test_circuits_unit.py` + `circuitStudioUi.test.tsx` + `verify-circuit-studio.mjs`)*
 
-**Evidence to record:** IR schema version, fixtures, unit/e2e tests, API ownership tests, and representative circuit screenshots.
+**Evidence to record:** `docs/reports/QUR-P2-001.md` and `docs/reports/QUR-P2-001/screenshots/`.
 
 ### Phase 3 — Simulation Engine and Code Lab
 
@@ -380,7 +380,7 @@ Record each unresolved issue below. Add rows as needed.
 |---|---|---:|---|---|---|
 | BL-001 | Database platform and authentication strategy | 0 | Project owner | Resolved | ADR-002 Accepted (Neon PostgreSQL + FastAPI JWT auth on 27 Nov 2026) |
 | BL-002 | Select isolated worker runtime and job queue mechanism | 0 / 3 | Project owner + technical review | Open | ADR-001 Accepted; ADR-003 Proposed (isolated worker runtime & queue mechanism); worker interface only in Phase 0; queue details planned for Phase 3 |
-| BL-003 | Finalize and freeze circuit IR v1 semantics | 2 | Project owner + technical review | Open | Minimal contract in Phase 0; full IR finalized in Phase 2 (ADR-004) |
+| BL-003 | Finalize and freeze circuit IR v1 semantics | 2 | Project owner + technical review | Resolved | `ADR-004 Accepted` on 29 Dec 2026 (`docs/canonical-circuit-ir.md`, `shared/circuit-ir/circuit-ir.v1.schema.json`) |
 | BL-004 | Validate Gemini model, quality, cost, limits, and latency | 5 | Project owner | Open | ADR-005 Provisional; validate before Phase 5 |
 | BL-005 | Choose math renderer and curriculum content format | 0 / 1 | Project owner | Resolved | ADR-009 Accepted (KaTeX approved for math rendering on 27 Nov 2026) |
 | BL-006 | Confirm hosting provider supports worker isolation and network controls | 0 / 8 | Project owner | Open | ADR-007 Open |
@@ -398,6 +398,8 @@ Record each unresolved issue below. Add rows as needed.
 | 25 Dec 2026 | 1.5 | Phase 0D (`QUR-P0D-001`) implemented: Neon dual-URL config (`backend/.env`), `app/db/` async engine (`NullPool`), request-scoped `AsyncSession`, async `SELECT 1` `/health/ready` + HTTP 503 frontend diagnostics, Alembic baseline `20261225_0001`, batched Toast ID fix, SVG favicon, `ADR-004`/`BL-002` doc fixes, 24 backend + 42 frontend tests passing; live Neon verification awaits owner credentials | Antigravity |
 | 26 Dec 2026 | 1.6 | Phase 0E (`QUR-P0E-001`) implemented & verified: Neon URL normalization + Psycopg 3 async driver (`channel_binding=require`, `sslmode=require`), Alembic `20261226_0002` upgraded on dev and test Neon branches, full Argon2id/PyJWT/HttpOnly refresh rotation auth backend + CSRF/rate-limiting, Web Locks + `BroadcastChannel` frontend multi-tab auth, `/auth/login`, `/auth/register`, protected `/workspace`, live multi-tab Chromium E2E verified; Phase 0 marked Ready for review | Antigravity |
 | 26 Dec 2026 | 1.7 | Phase 0F (`QUR-P0F-001`) closure & verification: destructive-migration isolation (`destructive_migration` vs non-destructive `db_integration`), `sslmode=verify-full` + `certifi` trusted CAs, PgBouncer-safe `SET LOCAL statement_timeout` query timeouts, session-aware revocation in `get_current_user`, accessible `User` account menu + `Popover` `aria-label` (0 `axe-core` violations), genuine multi-tab auto-refresh E2E, exact run-ID E2E cleanup, cross-platform runner, `.github/workflows/ci.yml`, 40 offline backend unit + 2 non-destructive Neon integration + 54 frontend Vitest tests; Phase 0 remains Ready for review awaiting owner acceptance | Antigravity |
+| 28 Dec 2026 | 1.8 | Phase 1 (`QUR-P1-001`) Learning Academy implemented & verified: migrations `20261227_0003` -> `20261228_0004`, 3 courses / 6 sections / 16 lessons, idempotent `sync_curriculum`, ambiguous slug `409`/ID-only completion, lazy KaTeX + 3 demos, Workspace progress totals, 48 offline unit + 3 DB integration + 1 disposable lifecycle + 68 frontend Vitest tests + Chromium E2E | Antigravity |
+| 29 Dec 2026 | 1.9 | Phase 2 (`QUR-P2-001`) Quantum Circuit Studio + Phase 1 cross-process curriculum cache invalidation implemented & verified on `feature/phase-2-circuit-studio`: migrations `20261229_0005` (`curriculum_sync_state` + DB triggers) -> `20261229_0006` (`saved_artifacts`), `ADR-004 Accepted`, Canonical IR v1.0 + 14-gate registry + 28 shared fixtures, deterministic validator & Qiskit codegen APIs, owner-scoped CRUD with optimistic locking (`409`) and `Cache-Control: no-store`, interactive SVG Circuit Studio + Workspace CRUD integration, 54 offline backend unit + 4 live Neon integration + 76 frontend Vitest tests + Chromium E2E (`run_p0e`, `run_p1`, `run_p2`) + 14 screenshots; Phase 2 marked Ready for review | Antigravity |
 
 ## 9. Phase completion report template
 
