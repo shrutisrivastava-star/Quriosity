@@ -1,30 +1,37 @@
-"""Phase 2 Quantum Circuit Studio real-browser E2E orchestrator using isolated TEST_DATABASE_URL + exact cleanup."""
+"""Phase 2 Circuit Studio real-browser E2E orchestrator using isolated TEST_DATABASE_URL."""
 
 from __future__ import annotations
 
 import asyncio
 import os
 import shutil
-import socket
 import subprocess
 import sys
-import time
 import uuid
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKEND_DIR = ROOT / "backend"
 FRONTEND_DIR = ROOT / "frontend"
+SCRIPTS_DIR = ROOT / "scripts"
 
 sys.path.insert(0, str(BACKEND_DIR))
-from app.core.config import Settings
-from app.core.runtime import configure_windows_selector_event_loop
-from app.db.engine import build_async_engine
-from app.db.models import LessonCompletion, SavedArtifact, User
-from app.db.session import create_session_factory
-from sqlalchemy import delete, select
+sys.path.insert(0, str(SCRIPTS_DIR))
+from e2e_process import (  # noqa: E402
+    ManagedService,
+    ensure_ports_free,
+    resolve_vite_command,
+    start_owned_service,
+    stop_owned_services,
+    wait_for_http,
+)
+from sqlalchemy import delete, select  # noqa: E402
+
+from app.core.config import Settings  # noqa: E402
+from app.core.runtime import configure_windows_selector_event_loop  # noqa: E402
+from app.db.engine import build_async_engine  # noqa: E402
+from app.db.models import LessonCompletion, SavedArtifact, User  # noqa: E402
+from app.db.session import create_session_factory  # noqa: E402
 
 
 def resolve_backend_python() -> str:
@@ -49,59 +56,8 @@ def resolve_chrome() -> str | None:
     return shutil.which("google-chrome") or shutil.which("chromium")
 
 
-def ensure_port_free(port: int) -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.5)
-        if sock.connect_ex(("127.0.0.1", port)) == 0:
-            raise RuntimeError(
-                f"Port 127.0.0.1:{port} is already in use; stop existing servers before running E2E."
-            )
-
-
-def terminate_process_tree(proc: subprocess.Popen[bytes]) -> None:
-    if proc.poll() is not None:
-        return
-    if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-    else:
-        proc.terminate()
-    try:
-        proc.wait(timeout=8)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-
-
-def wait_for_http(
-    url: str,
-    *,
-    proc: subprocess.Popen[bytes] | None = None,
-    timeout_s: float = 25.0,
-) -> None:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if proc is not None and proc.poll() is not None:
-            raise RuntimeError(
-                f"Server process for {url} exited early with code {proc.returncode}."
-            )
-        try:
-            with urlopen(url, timeout=2.0) as res:
-                if res.status < 500:
-                    return
-        except URLError:
-            pass
-        time.sleep(0.4)
-    raise RuntimeError(f"Timed out waiting for {url}")
-
-
 async def cleanup_synthetic_e2e(test_direct_url: str, emails: list[str]) -> tuple[int, int]:
-    engine = build_async_engine(
-        test_direct_url, pooled=False, connect_timeout_seconds=10.0
-    )
+    engine = build_async_engine(test_direct_url, pooled=False, connect_timeout_seconds=10.0)
     try:
         sf = create_session_factory(engine)
         async with sf() as session:
@@ -138,9 +94,7 @@ def main() -> int:
     configure_windows_selector_event_loop()
     settings = Settings()
     test_pooled = settings.get_test_database_url() or os.getenv("TEST_DATABASE_URL")
-    test_direct = settings.get_test_direct_database_url() or os.getenv(
-        "TEST_DATABASE_URL_DIRECT"
-    )
+    test_direct = settings.get_test_direct_database_url() or os.getenv("TEST_DATABASE_URL_DIRECT")
     if not test_pooled or not test_direct:
         print(
             "ERROR: TEST_DATABASE_URL and TEST_DATABASE_URL_DIRECT are required for Phase 2 E2E.",
@@ -177,68 +131,56 @@ def main() -> int:
         node_env["E2E_CHROME_PATH"] = chrome
 
     py_cmd = resolve_backend_python()
-    npm_cmd = shutil.which("npm.cmd") or "npm.cmd" if os.name == "nt" else "npm"
-
-    ensure_port_free(8000)
-    ensure_port_free(5173)
-    if has_preview:
-        ensure_port_free(4173)
-
-    backend_proc = subprocess.Popen(
-        [
-            py_cmd,
-            "-m",
-            "uvicorn",
-            "app.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            "8000",
-            "--loop",
-            "asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
-        ],
-        cwd=str(BACKEND_DIR),
-        env=backend_env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
-    frontend_proc = subprocess.Popen(
-        [npm_cmd, "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173"],
-        cwd=str(FRONTEND_DIR),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
-    preview_proc: subprocess.Popen[bytes] | None = None
-    if has_preview:
-        preview_proc = subprocess.Popen(
-            [npm_cmd, "run", "preview", "--", "--host", "127.0.0.1", "--port", "4173"],
-            cwd=str(FRONTEND_DIR),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
+    required_ports = [8000, 5173] + ([4173] if has_preview else [])
+    ensure_ports_free(required_ports)
+    services: list[ManagedService] = []
 
     try:
-        try:
-            wait_for_http("http://127.0.0.1:8000/api/v1/health/live", proc=backend_proc)
-            wait_for_http("http://127.0.0.1:5173/", proc=frontend_proc)
-            if preview_proc is not None:
-                wait_for_http("http://127.0.0.1:4173/", proc=preview_proc)
-        except RuntimeError:
-            procs = [("backend", backend_proc), ("frontend", frontend_proc)]
-            if preview_proc is not None:
-                procs.append(("preview", preview_proc))
-            for label, proc in procs:
-                terminate_process_tree(proc)
-                try:
-                    _, err = proc.communicate(timeout=3)
-                    if err:
-                        print(
-                            f"[{label} stderr]\n{err.decode('utf-8', errors='replace')}",
-                            file=sys.stderr,
-                        )
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-            raise
+        backend_svc = start_owned_service(
+            "backend",
+            [
+                py_cmd,
+                "-m",
+                "uvicorn",
+                "app.main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "8000",
+                "--loop",
+                "asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
+            ],
+            port=8000,
+            cwd=BACKEND_DIR,
+            env=backend_env,
+        )
+        services.append(backend_svc)
+        wait_for_http(
+            "http://127.0.0.1:8000/api/v1/health/live",
+            service=backend_svc,
+            timeout_s=25.0,
+        )
+
+        frontend_svc = start_owned_service(
+            "frontend-dev",
+            resolve_vite_command(FRONTEND_DIR, "dev", 5173),
+            port=5173,
+            cwd=FRONTEND_DIR,
+            env=os.environ.copy(),
+        )
+        services.append(frontend_svc)
+        wait_for_http("http://127.0.0.1:5173/", service=frontend_svc, timeout_s=25.0)
+
+        if has_preview:
+            preview_svc = start_owned_service(
+                "frontend-preview",
+                resolve_vite_command(FRONTEND_DIR, "preview", 4173),
+                port=4173,
+                cwd=FRONTEND_DIR,
+                env=os.environ.copy(),
+            )
+            services.append(preview_svc)
+            wait_for_http("http://127.0.0.1:4173/", service=preview_svc, timeout_s=25.0)
 
         res = subprocess.run(
             ["node", "e2e/verify-circuit-studio.mjs"],
@@ -248,24 +190,22 @@ def main() -> int:
         )
         return res.returncode
     finally:
-        procs_to_stop = [frontend_proc, backend_proc]
-        if preview_proc is not None:
-            procs_to_stop.insert(0, preview_proc)
-        for proc in procs_to_stop:
-            terminate_process_tree(proc)
-        if os.name == "nt":
-            deleted_users, deleted_artifacts = asyncio.run(
-                cleanup_synthetic_e2e(test_direct, created_emails),
-                loop_factory=asyncio.SelectorEventLoop,
+        try:
+            stop_owned_services(services)
+        finally:
+            if os.name == "nt":
+                deleted_users, deleted_artifacts = asyncio.run(
+                    cleanup_synthetic_e2e(test_direct, created_emails),
+                    loop_factory=asyncio.SelectorEventLoop,
+                )
+            else:
+                deleted_users, deleted_artifacts = asyncio.run(
+                    cleanup_synthetic_e2e(test_direct, created_emails)
+                )
+            print(
+                f"CLEANUP: Removed {deleted_users} synthetic Phase 2 E2E user account(s) "
+                f"and {deleted_artifacts} saved artifact(s)."
             )
-        else:
-            deleted_users, deleted_artifacts = asyncio.run(
-                cleanup_synthetic_e2e(test_direct, created_emails)
-            )
-        print(
-            f"CLEANUP: Removed {deleted_users} synthetic Phase 2 E2E user account(s) "
-            f"and {deleted_artifacts} saved artifact(s)."
-        )
 
 
 if __name__ == "__main__":

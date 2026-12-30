@@ -7,18 +7,26 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 import uuid
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKEND_DIR = ROOT / "backend"
 FRONTEND_DIR = ROOT / "frontend"
+SCRIPTS_DIR = ROOT / "scripts"
 
 sys.path.insert(0, str(BACKEND_DIR))
+sys.path.insert(0, str(SCRIPTS_DIR))
+from e2e_process import (  # noqa: E402
+    ManagedService,
+    ensure_ports_free,
+    resolve_vite_command,
+    start_owned_service,
+    stop_owned_services,
+    wait_for_http,
+)
 from sqlalchemy import delete, select  # noqa: E402
+
 from app.core.config import Settings  # noqa: E402
 from app.core.runtime import configure_windows_selector_event_loop  # noqa: E402
 from app.db.engine import build_async_engine  # noqa: E402
@@ -36,12 +44,6 @@ def resolve_backend_python() -> str:
         if posix_py.exists():
             return str(posix_py)
     return sys.executable
-
-
-def resolve_npm_cmd() -> str:
-    if os.name == "nt":
-        return shutil.which("npm.cmd") or "npm.cmd"
-    return shutil.which("npm") or "npm"
 
 
 def resolve_chrome_executable() -> str | None:
@@ -65,19 +67,6 @@ def resolve_chrome_executable() -> str | None:
         if found:
             return found
     return None
-
-
-def wait_for_http(url: str, timeout_s: float = 40.0) -> None:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        try:
-            with urlopen(url, timeout=2.0) as res:
-                if res.status < 500:
-                    return
-        except URLError:
-            pass
-        time.sleep(0.4)
-    raise RuntimeError(f"Timed out waiting for {url}")
 
 
 async def cleanup_exact_run_users(test_pooled_url: str, exact_emails: list[str]) -> int:
@@ -110,9 +99,7 @@ async def cleanup_exact_run_users(test_pooled_url: str, exact_emails: list[str])
 
             # Verify unrelated rows remain untouched before cleaning up the run's own sentinel.
             preserved = (
-                await session.execute(
-                    select(User).where(User.email_normalized == sentinel_email)
-                )
+                await session.execute(select(User).where(User.email_normalized == sentinel_email))
             ).scalar_one_or_none()
             assert preserved is not None, "Exact E2E cleanup touched unrelated records!"
 
@@ -121,24 +108,6 @@ async def cleanup_exact_run_users(test_pooled_url: str, exact_emails: list[str])
             return int(result.rowcount or 0)
     finally:
         await engine.dispose()
-
-
-def kill_tree(proc: subprocess.Popen[bytes] | None) -> None:
-    if proc is None or proc.poll() is not None:
-        return
-    if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-    else:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
 
 
 def main() -> int:
@@ -166,7 +135,6 @@ def main() -> int:
     backend_env["DEV_ACCESS_TOKEN_TTL_SECONDS"] = "12"
 
     py_exe = resolve_backend_python()
-    npm_cmd = resolve_npm_cmd()
     chrome_path = resolve_chrome_executable()
 
     uvicorn_cmd = [
@@ -182,27 +150,39 @@ def main() -> int:
     if os.name == "nt":
         uvicorn_cmd.extend(["--loop", "asyncio:SelectorEventLoop"])
 
-    api_proc: subprocess.Popen[bytes] | None = None
-    vite_proc: subprocess.Popen[bytes] | None = None
-    preview_proc: subprocess.Popen[bytes] | None = None
+    ensure_ports_free([8000, 5173, 4173])
+    services: list[ManagedService] = []
 
     try:
-        api_proc = subprocess.Popen(uvicorn_cmd, cwd=str(BACKEND_DIR), env=backend_env)
-        wait_for_http("http://127.0.0.1:8000/api/v1/health/live", timeout_s=40.0)
+        api_svc = start_owned_service(
+            "backend",
+            uvicorn_cmd,
+            port=8000,
+            cwd=BACKEND_DIR,
+            env=backend_env,
+        )
+        services.append(api_svc)
+        wait_for_http("http://127.0.0.1:8000/api/v1/health/live", service=api_svc, timeout_s=40.0)
 
-        vite_proc = subprocess.Popen(
-            [npm_cmd, "run", "dev"],
-            cwd=str(FRONTEND_DIR),
+        vite_svc = start_owned_service(
+            "frontend-dev",
+            resolve_vite_command(FRONTEND_DIR, "dev", 5173),
+            port=5173,
+            cwd=FRONTEND_DIR,
             env=os.environ.copy(),
         )
-        wait_for_http("http://127.0.0.1:5173/", timeout_s=40.0)
+        services.append(vite_svc)
+        wait_for_http("http://127.0.0.1:5173/", service=vite_svc, timeout_s=40.0)
 
-        preview_proc = subprocess.Popen(
-            [npm_cmd, "run", "preview"],
-            cwd=str(FRONTEND_DIR),
+        preview_svc = start_owned_service(
+            "frontend-preview",
+            resolve_vite_command(FRONTEND_DIR, "preview", 4173),
+            port=4173,
+            cwd=FRONTEND_DIR,
             env=os.environ.copy(),
         )
-        wait_for_http("http://127.0.0.1:4173/", timeout_s=40.0)
+        services.append(preview_svc)
+        wait_for_http("http://127.0.0.1:4173/", service=preview_svc, timeout_s=40.0)
 
         e2e_env = os.environ.copy()
         e2e_env["E2E_RUN_ID"] = run_id
@@ -222,12 +202,12 @@ def main() -> int:
         )
         return result.returncode
     finally:
-        kill_tree(preview_proc)
-        kill_tree(vite_proc)
-        kill_tree(api_proc)
-        configure_windows_selector_event_loop()
-        deleted = asyncio.run(cleanup_exact_run_users(test_db_url, tracked_emails))
-        print(f"Cleaned up {deleted} synthetic account(s) for run_id={run_id}.")
+        try:
+            stop_owned_services(services)
+        finally:
+            configure_windows_selector_event_loop()
+            deleted = asyncio.run(cleanup_exact_run_users(test_db_url, tracked_emails))
+            print(f"Cleaned up {deleted} synthetic account(s) for run_id={run_id}.")
 
 
 if __name__ == "__main__":
