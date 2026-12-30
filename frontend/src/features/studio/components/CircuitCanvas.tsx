@@ -133,34 +133,72 @@ export function CircuitCanvas({
     };
   }
 
+  const dragCallbacksRef = useRef({
+    geom,
+    onStartMoveDrag,
+    onMoveOperation,
+    onEndMoveDrag,
+  });
+
+  useEffect(() => {
+    dragCallbacksRef.current = {
+      geom,
+      onStartMoveDrag,
+      onMoveOperation,
+      onEndMoveDrag,
+    };
+  });
+
   useEffect(() => {
     if (!pendingPointerDrag) return;
     let moved = false;
     const current = pendingPointerDrag;
 
     function handlePointerMove(ev: PointerEvent) {
+      const { geom: liveGeom, onStartMoveDrag: startDrag } = dragCallbacksRef.current;
       if (!moved && Math.hypot(ev.clientX - current.startX, ev.clientY - current.startY) >= 6) {
         moved = true;
-        onStartMoveDrag(current.opId);
+        startDrag(current.opId);
       }
       if (moved) {
-        const pt = toSvgPoint(ev.clientX, ev.clientY);
-        setHoverSlot(pt ? hitTestQuantumSlot(geom, pt.x, pt.y) : null);
+        const svg = svgRef.current;
+        const rect = svg?.getBoundingClientRect();
+        const pt =
+          rect && rect.width > 0 && rect.height > 0
+            ? {
+                x: ((ev.clientX - rect.left) / rect.width) * liveGeom.width,
+                y: ((ev.clientY - rect.top) / rect.height) * liveGeom.height,
+              }
+            : null;
+        setHoverSlot(pt ? hitTestQuantumSlot(liveGeom, pt.x, pt.y) : null);
       }
     }
 
     function handlePointerUp(ev: PointerEvent) {
+      const {
+        geom: liveGeom,
+        onMoveOperation: moveOp,
+        onEndMoveDrag: endDrag,
+      } = dragCallbacksRef.current;
       if (moved) {
         suppressClickRef.current = true;
         window.setTimeout(() => {
           suppressClickRef.current = false;
         }, 50);
-        const pt = toSvgPoint(ev.clientX, ev.clientY);
-        const slot = pt ? hitTestQuantumSlot(geom, pt.x, pt.y) : null;
+        const svg = svgRef.current;
+        const rect = svg?.getBoundingClientRect();
+        const pt =
+          rect && rect.width > 0 && rect.height > 0
+            ? {
+                x: ((ev.clientX - rect.left) / rect.width) * liveGeom.width,
+                y: ((ev.clientY - rect.top) / rect.height) * liveGeom.height,
+              }
+            : null;
+        const slot = pt ? hitTestQuantumSlot(liveGeom, pt.x, pt.y) : null;
         if (slot) {
-          onMoveOperation(current.opId, slot.qubit, slot.column);
+          moveOp(current.opId, slot.qubit, slot.column);
         }
-        onEndMoveDrag();
+        endDrag();
         setHoverSlot(null);
       }
       setPendingPointerDrag(null);
@@ -174,7 +212,7 @@ export function CircuitCanvas({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  });
+  }, [pendingPointerDrag]);
 
   function handleSlotActivate(qubit: number, column: number) {
     if (awaitingMeasureClbit) {
@@ -464,17 +502,17 @@ export function CircuitCanvas({
                   <text
                     x={12}
                     y={cy + 4}
-                    fill="#94A3B8"
-                    fontSize="11.5"
+                    fill="#CBD5E1"
+                    fontSize="12"
                     fontFamily="var(--q-font-mono)"
                     fontWeight="600"
                   >
                     c[{cIdx}]
                   </text>
                   <text
-                    x={54}
+                    x={56}
                     y={cy + 4}
-                    fill="#64748B"
+                    fill="#94A3B8"
                     fontSize="11"
                     fontFamily="var(--q-font-mono)"
                   >
@@ -635,7 +673,11 @@ export function CircuitCanvas({
                       pointerEvents="none"
                       x={cx - 24}
                       y={qMinY - 23}
-                      width={48}
+                      width={
+                        op.gate === 'MEASURE' && item.measureRouteX > cx
+                          ? item.measureRouteX - cx + 44
+                          : 48
+                      }
                       height={(cDestY !== undefined ? cDestY : qMaxY) - qMinY + 46}
                       rx={8}
                       fill="rgba(250, 128, 91, 0.08)"
@@ -658,31 +700,62 @@ export function CircuitCanvas({
                     />
                   )}
 
-                  {/* Measurement drop line to classical register */}
-                  {op.gate === 'MEASURE' && cDestY !== undefined && (
-                    <>
-                      <line
-                        pointerEvents="none"
-                        x1={cx}
-                        y1={qMinY + 18}
-                        x2={cx}
-                        y2={cDestY - 6}
-                        stroke="#94A3B8"
-                        strokeWidth="1.5"
-                        strokeDasharray="3 2"
-                      />
-                      <circle cx={cx} cy={cDestY} r={4.5} fill="#2DD4BF" />
-                      <text
-                        x={cx + 8}
-                        y={cDestY - 5}
-                        fill="#CBD5E1"
-                        fontSize="10"
-                        fontFamily="var(--q-font-mono)"
-                      >
-                        c{cDestIdx}
-                      </text>
-                    </>
-                  )}
+                  {/* Collision-aware routed measurement connector to classical bit */}
+                  {op.gate === 'MEASURE' &&
+                    cDestY !== undefined &&
+                    (() => {
+                      const routeX = item.measureRouteX;
+                      const isStepped = Math.abs(routeX - cx) > 1;
+                      const lanePalette = ['#2DD4BF', '#38BDF8', '#FBBF24', '#A78BFA'];
+                      const laneColor = isSelected
+                        ? '#FA805B'
+                        : lanePalette[item.measureLaneIndex % lanePalette.length];
+                      const pathD = isStepped
+                        ? `M ${cx + 19} ${qMinY} L ${routeX} ${qMinY} L ${routeX} ${cDestY - 6}`
+                        : `M ${cx} ${qMinY + 18} L ${routeX} ${cDestY - 6}`;
+                      return (
+                        <g pointerEvents="none" data-measure-lane={item.measureLaneIndex}>
+                          <path
+                            d={pathD}
+                            fill="none"
+                            stroke={laneColor}
+                            strokeWidth={isSelected ? 2 : 1.5}
+                            strokeDasharray="3 2"
+                          />
+                          <polygon
+                            points={`${routeX},${cDestY - 4} ${routeX - 3.5},${cDestY - 10} ${routeX + 3.5},${cDestY - 10}`}
+                            fill={laneColor}
+                          />
+                          <circle
+                            cx={routeX}
+                            cy={cDestY}
+                            r={isSelected ? 5 : 4.2}
+                            fill={laneColor}
+                          />
+                          <rect
+                            x={routeX - 9}
+                            y={cDestY + 6}
+                            width={18}
+                            height={14}
+                            rx={4}
+                            fill="#07191F"
+                            stroke={laneColor}
+                            strokeWidth="0.9"
+                          />
+                          <text
+                            x={routeX}
+                            y={cDestY + 16}
+                            textAnchor="middle"
+                            fill="#F8FAFC"
+                            fontSize="9.5"
+                            fontWeight="600"
+                            fontFamily="var(--q-font-mono)"
+                          >
+                            c{cDestIdx}
+                          </text>
+                        </g>
+                      );
+                    })()}
 
                   {/* Gate glyphs by render kind */}
                   {def.render_kind === 'box' || def.render_kind === 'rotation' ? (
