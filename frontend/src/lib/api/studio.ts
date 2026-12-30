@@ -160,10 +160,12 @@ export function createStudioApi(client = defaultApiClient) {
     async createCircuitArtifact(
       accessToken: string,
       circuit: CanonicalCircuitIR,
+      signal?: AbortSignal,
     ): Promise<SavedArtifactDetail> {
       const envelope = await client.request('POST', '/me/artifacts', isSavedArtifactDetail, {
         headers: { Authorization: `Bearer ${accessToken}` },
         body: { kind: 'circuit', name: circuit.name.trim(), circuit },
+        signal,
         timeoutMs: STUDIO_TIMEOUT_MS,
       });
       return envelope.data!;
@@ -190,6 +192,7 @@ export function createStudioApi(client = defaultApiClient) {
       accessToken: string,
       artifactId: string,
       patch: { expected_revision: number; name?: string; circuit?: CanonicalCircuitIR },
+      signal?: AbortSignal,
     ): Promise<SavedArtifactDetail> {
       const envelope = await client.request(
         'PATCH',
@@ -198,6 +201,7 @@ export function createStudioApi(client = defaultApiClient) {
         {
           headers: { Authorization: `Bearer ${accessToken}` },
           body: patch,
+          signal,
           timeoutMs: STUDIO_TIMEOUT_MS,
         },
       );

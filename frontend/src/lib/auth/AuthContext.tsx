@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { clearGuestStudioDraft } from '../../features/studio/draftStorage';
 import { ApiClientError } from '../api/client';
 import { defaultAuthApi } from './authApi';
 import { createAuthCoordinator, type BroadcastChannelLike } from './coordinator';
@@ -99,6 +100,7 @@ export function AuthProvider({
         if (!mounted) {
           return;
         }
+        clearGuestStudioDraft();
         clearSessionState(
           reason === 'revoked' ? 'guest' : 'session_expired',
           reason === 'revoked'
@@ -183,6 +185,7 @@ export function AuthProvider({
   );
 
   const logout = useCallback(async (): Promise<void> => {
+    clearGuestStudioDraft();
     clearSessionState('guest', null);
     await coordinator.coordinateLogout(channelRef.current);
   }, [clearSessionState, coordinator]);

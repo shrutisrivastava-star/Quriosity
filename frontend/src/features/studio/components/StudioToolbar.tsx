@@ -85,7 +85,7 @@ export function StudioToolbar({
     <div
       role="region"
       aria-label="Circuit Studio toolbar"
-      className="flex flex-col gap-3 rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3 sm:p-4"
+      className="flex flex-col gap-2.5 rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)]/95 p-3 shadow-sm sm:p-3.5 lg:sticky lg:top-[calc(var(--q-header-h)+0.5rem)] lg:z-20 lg:backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">

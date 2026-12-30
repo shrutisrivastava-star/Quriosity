@@ -1,6 +1,22 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from 'react';
 import { SlidersHorizontal, Wrench } from 'lucide-react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  UNSAFE_DataRouterContext,
+  useBlocker,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -56,6 +72,46 @@ type PendingWireCascade =
   | { kind: 'qubit'; index: number; opCount: number }
   | { kind: 'clbit'; index: number; opCount: number };
 
+interface BlockedNavControls {
+  proceed: () => void;
+  reset: () => void;
+}
+
+function StudioDataRouterBlocker({
+  when,
+  bypassRef,
+  onBlocked,
+}: {
+  when: boolean;
+  bypassRef: MutableRefObject<boolean>;
+  onBlocked: (controls: BlockedNavControls | null) => void;
+}) {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (!when || bypassRef.current) return false;
+    if (nextLocation.pathname.startsWith('/auth/')) return false;
+    if (
+      currentLocation.pathname === nextLocation.pathname &&
+      currentLocation.search === nextLocation.search
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (blocker.state === 'blocked') {
+      onBlocked({
+        proceed: () => blocker.proceed(),
+        reset: () => blocker.reset(),
+      });
+    } else {
+      onBlocked(null);
+    }
+  }, [blocker, onBlocked]);
+
+  return null;
+}
+
 export function StudioPage() {
   const { circuitId } = useParams<{ circuitId?: string }>();
   const [searchParams] = useSearchParams();
@@ -102,11 +158,38 @@ export function StudioPage() {
 
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [pendingDiscard, setPendingDiscard] = useState<PendingDiscardAction | null>(null);
   const [pendingWireCascade, setPendingWireCascade] = useState<PendingWireCascade | null>(null);
+  const [blockedNavControls, setBlockedNavControls] = useState<BlockedNavControls | null>(null);
 
+  const hasDataRouter = useContext(UNSAFE_DataRouterContext) !== null;
   const bypassNavBlockRef = useRef(false);
+  const blockedNavControlsRef = useRef<BlockedNavControls | null>(null);
+  const mountedRef = useRef(true);
   const prevUserIdRef = useRef<string | null>(user?.id ?? null);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+  const editEpochRef = useRef(0);
+  const saveSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
+  const activeSaveAbortRef = useRef<AbortController | null>(null);
+  const activeLoadAbortRef = useRef<AbortController | null>(null);
+  const justSavedArtifactIdRef = useRef<string | null>(null);
+  const suppressGuestDraftOnceRef = useRef(false);
+
+  const handleBlockedChange = useCallback((controls: BlockedNavControls | null) => {
+    blockedNavControlsRef.current = controls;
+    setBlockedNavControls(controls);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeSaveAbortRef.current?.abort();
+      activeLoadAbortRef.current?.abort();
+    };
+  }, []);
 
   const dirty = isStudioDirty(state);
   const localValidation = useMemo(() => validateCircuitLocally(state.present), [state.present]);
@@ -122,10 +205,18 @@ export function StudioPage() {
   );
   const selectedOp = selectedOpIndex >= 0 ? state.present.operations[selectedOpIndex] : null;
 
-  // Isolate user-owned state on logout or account switch.
+  // Isolate user-owned state and abort stale requests on logout or account switch.
   useEffect(() => {
     const nextUid = isAuthenticated && user ? user.id : null;
+    activeUserIdRef.current = nextUid;
     if (prevUserIdRef.current !== null && prevUserIdRef.current !== nextUid) {
+      editEpochRef.current += 1;
+      saveSeqRef.current += 1;
+      loadSeqRef.current += 1;
+      activeSaveAbortRef.current?.abort();
+      activeLoadAbortRef.current?.abort();
+      justSavedArtifactIdRef.current = null;
+      suppressGuestDraftOnceRef.current = true;
       clearGuestStudioDraft();
       dispatch({ type: 'LOAD_NEW_CIRCUIT', circuit: createEmptyCircuit() });
     }
@@ -135,17 +226,41 @@ export function StudioPage() {
   // Load saved circuit artifact when visiting /studio/circuits/:circuitId.
   const loadSavedCircuit = useCallback(
     async (targetId: string, signal?: AbortSignal) => {
-      if (!isAuthenticated) {
+      if (!isAuthenticated || !user) {
         return;
       }
+      activeLoadAbortRef.current?.abort();
+      const ownController = new AbortController();
+      activeLoadAbortRef.current = ownController;
+      if (signal) {
+        if (signal.aborted) {
+          ownController.abort();
+        } else {
+          signal.addEventListener('abort', () => ownController.abort(), { once: true });
+        }
+      }
+
+      const mySeq = ++loadSeqRef.current;
+      const myUserId = user.id;
+
       setLoadingArtifact(true);
       setLoadError(null);
       setLoadNotFound(false);
       try {
         const detail = await withAccessToken((token) =>
-          defaultStudioApi.getCircuitArtifact(token, targetId, signal),
+          defaultStudioApi.getCircuitArtifact(token, targetId, ownController.signal),
         );
-        if (signal?.aborted) return;
+        if (
+          !mountedRef.current ||
+          ownController.signal.aborted ||
+          mySeq !== loadSeqRef.current ||
+          activeUserIdRef.current !== myUserId
+        ) {
+          return;
+        }
+        editEpochRef.current += 1;
+        saveSeqRef.current += 1;
+        activeSaveAbortRef.current?.abort();
         dispatch({
           type: 'LOAD_SAVED_ARTIFACT',
           artifactId: detail.id,
@@ -153,23 +268,32 @@ export function StudioPage() {
           circuit: detail.payload,
         });
       } catch (err) {
-        if (signal?.aborted) return;
+        if (
+          !mountedRef.current ||
+          ownController.signal.aborted ||
+          mySeq !== loadSeqRef.current ||
+          activeUserIdRef.current !== myUserId
+        ) {
+          return;
+        }
         if (err instanceof ApiClientError && err.status === 404) {
           setLoadNotFound(true);
         } else {
           setLoadError(err instanceof Error ? err.message : 'Could not load saved circuit.');
         }
       } finally {
-        if (!signal?.aborted) {
+        if (mountedRef.current && mySeq === loadSeqRef.current) {
           setLoadingArtifact(false);
         }
       }
     },
-    [isAuthenticated, withAccessToken],
+    [isAuthenticated, user, withAccessToken],
   );
 
   useEffect(() => {
     if (!circuitId) {
+      loadSeqRef.current += 1;
+      activeLoadAbortRef.current?.abort();
       setLoadingArtifact(false);
       setLoadError(null);
       setLoadNotFound(false);
@@ -181,6 +305,17 @@ export function StudioPage() {
     if (!isAuthenticated) {
       bypassNavBlockRef.current = true;
       navigate(`/auth/login?next=${encodeURIComponent(location.pathname)}`, { replace: true });
+      window.setTimeout(() => {
+        bypassNavBlockRef.current = false;
+      }, 0);
+      return;
+    }
+    // Do not overwrite in-memory edits (including edits typed during first save) right after create->URL transition.
+    if (justSavedArtifactIdRef.current === circuitId) {
+      justSavedArtifactIdRef.current = null;
+      setLoadingArtifact(false);
+      setLoadError(null);
+      setLoadNotFound(false);
       return;
     }
     const controller = new AbortController();
@@ -188,12 +323,28 @@ export function StudioPage() {
     return () => controller.abort();
   }, [circuitId, isInitializing, isAuthenticated, location.pathname, navigate, loadSavedCircuit]);
 
-  // Keep guest draft synced for seamless sign-in continuity while unauthenticated.
+  // Keep guest draft strictly synchronized with intended guest edits; clear when returning to clean baseline.
   useEffect(() => {
-    if (!isAuthenticated && !circuitId && dirty) {
-      saveGuestStudioDraft(state.present);
+    if (suppressGuestDraftOnceRef.current) {
+      suppressGuestDraftOnceRef.current = false;
+      clearGuestStudioDraft();
+      return;
     }
-  }, [isAuthenticated, circuitId, dirty, state.present]);
+    if (
+      isInitializing ||
+      isAuthenticated ||
+      circuitId ||
+      state.artifactId !== null ||
+      prevUserIdRef.current !== null
+    ) {
+      return;
+    }
+    if (dirty) {
+      saveGuestStudioDraft(state.present);
+    } else {
+      clearGuestStudioDraft();
+    }
+  }, [isInitializing, isAuthenticated, circuitId, state.artifactId, dirty, state.present]);
 
   const runServerValidation = useCallback(
     async (circuit: CanonicalCircuitIR, signal?: AbortSignal) => {
@@ -278,9 +429,9 @@ export function StudioPage() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [dirty]);
 
-  // Intercept internal in-app anchor navigation while unsaved work exists.
+  // Fallback link-click capture only when rendered outside a Data Router (e.g., MemoryRouter unit tests).
   useEffect(() => {
-    if (!dirty) return;
+    if (hasDataRouter || !dirty) return;
     const handleLinkClickCapture = (e: MouseEvent) => {
       if (bypassNavBlockRef.current) return;
       if (
@@ -305,7 +456,7 @@ export function StudioPage() {
     };
     document.addEventListener('click', handleLinkClickCapture, true);
     return () => document.removeEventListener('click', handleLinkClickCapture, true);
-  }, [dirty, location.pathname]);
+  }, [hasDataRouter, dirty, location.pathname]);
 
   // Keyboard shortcuts (Ctrl+Z, Ctrl+Y, Esc, Delete) without intercepting text inputs.
   useEffect(() => {
@@ -489,7 +640,7 @@ export function StudioPage() {
   }
 
   async function handleSave(options?: { forceNewCopy?: boolean }) {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !user) return;
     if (!localValidation.valid || !localValidation.normalized_circuit) {
       pushToast({
         title: 'Cannot save invalid circuit',
@@ -501,20 +652,54 @@ export function StudioPage() {
     }
 
     const normalizedPayload = localValidation.normalized_circuit;
+    const targetArtifactId =
+      state.artifactId && state.revision !== null && !options?.forceNewCopy
+        ? state.artifactId
+        : null;
+    const expectedRevision = state.revision;
+
+    activeSaveAbortRef.current?.abort();
+    const saveController = new AbortController();
+    activeSaveAbortRef.current = saveController;
+
+    const myEpoch = editEpochRef.current;
+    const mySeq = ++saveSeqRef.current;
+    const myUserId = user.id;
+
     dispatch({ type: 'SAVE_START' });
     try {
       const saved =
-        state.artifactId && state.revision !== null && !options?.forceNewCopy
+        targetArtifactId !== null && expectedRevision !== null
           ? await withAccessToken((token) =>
-              defaultStudioApi.updateCircuitArtifact(token, state.artifactId!, {
-                expected_revision: state.revision!,
-                name: normalizedPayload.name,
-                circuit: normalizedPayload,
-              }),
+              defaultStudioApi.updateCircuitArtifact(
+                token,
+                targetArtifactId,
+                {
+                  expected_revision: expectedRevision,
+                  name: normalizedPayload.name,
+                  circuit: normalizedPayload,
+                },
+                saveController.signal,
+              ),
             )
           : await withAccessToken((token) =>
-              defaultStudioApi.createCircuitArtifact(token, normalizedPayload),
+              defaultStudioApi.createCircuitArtifact(
+                token,
+                normalizedPayload,
+                saveController.signal,
+              ),
             );
+
+      // Guard against stale async responses resolving after logout, account switch, or circuit change.
+      if (
+        !mountedRef.current ||
+        saveController.signal.aborted ||
+        myEpoch !== editEpochRef.current ||
+        mySeq !== saveSeqRef.current ||
+        activeUserIdRef.current !== myUserId
+      ) {
+        return;
+      }
 
       clearGuestStudioDraft();
       dispatch({
@@ -529,6 +714,7 @@ export function StudioPage() {
         tone: 'success',
       });
       if (circuitId !== saved.id) {
+        justSavedArtifactIdRef.current = saved.id;
         bypassNavBlockRef.current = true;
         navigate(`/studio/circuits/${saved.id}`, { replace: true });
         window.setTimeout(() => {
@@ -536,6 +722,15 @@ export function StudioPage() {
         }, 0);
       }
     } catch (err) {
+      if (
+        !mountedRef.current ||
+        saveController.signal.aborted ||
+        myEpoch !== editEpochRef.current ||
+        mySeq !== saveSeqRef.current ||
+        activeUserIdRef.current !== myUserId
+      ) {
+        return;
+      }
       if (err instanceof ApiClientError && err.status === 409) {
         const revDetail = err.envelope?.error?.details?.[0]?.current_revision;
         dispatch({
@@ -572,13 +767,20 @@ export function StudioPage() {
       return;
     }
     if (action.type === 'reset') {
-      const target = state.savedCircuit ?? createEmptyCircuit();
-      dispatch({ type: 'APPLY_CIRCUIT', circuit: target, selectOpId: null });
+      if (state.savedCircuit) {
+        dispatch({ type: 'APPLY_CIRCUIT', circuit: state.savedCircuit, selectOpId: null });
+      } else {
+        clearGuestStudioDraft();
+        dispatch({ type: 'LOAD_NEW_CIRCUIT', circuit: createEmptyCircuit() });
+      }
       return;
     }
     if (action.type === 'starter') {
       const starter = getStarterExampleById(action.exampleId);
       if (starter) {
+        editEpochRef.current += 1;
+        saveSeqRef.current += 1;
+        activeSaveAbortRef.current?.abort();
         clearGuestStudioDraft();
         dispatch({ type: 'LOAD_NEW_CIRCUIT', circuit: starter.circuit });
         if (circuitId) {
@@ -592,6 +794,12 @@ export function StudioPage() {
       return;
     }
     if (action.type === 'navigate') {
+      editEpochRef.current += 1;
+      saveSeqRef.current += 1;
+      activeSaveAbortRef.current?.abort();
+      if (!state.artifactId) {
+        clearGuestStudioDraft();
+      }
       bypassNavBlockRef.current = true;
       navigate(action.href);
       window.setTimeout(() => {
@@ -634,13 +842,21 @@ export function StudioPage() {
   const loginReturnHref = `/auth/login?next=${encodeURIComponent(location.pathname)}`;
 
   return (
-    <section aria-labelledby="studio-page-title" className="q-fade-in space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <section aria-labelledby="studio-page-title" className="q-fade-in space-y-3">
+      {hasDataRouter && (
+        <StudioDataRouterBlocker
+          when={dirty}
+          bypassRef={bypassNavBlockRef}
+          onBlocked={handleBlockedChange}
+        />
+      )}
+
+      <div className="flex flex-wrap items-end justify-between gap-2.5">
         <PageHeading
           id="studio-page-title"
           eyebrow="Quantum Circuit Studio"
           title={state.present.name || 'Untitled Circuit'}
-          lead="Construct quantum circuits against Canonical IR v1.0, validate deterministically, generate Qiskit code, and save to My Workspace."
+          lead="Canonical IR v1.0 visual editor, deterministic validator, and Qiskit code exporter."
         />
         <div className="flex flex-wrap items-center gap-2 lg:hidden">
           <Button
@@ -725,10 +941,18 @@ export function StudioPage() {
           }
         }}
         onValidate={() => {
+          setPanelCollapsed(false);
           setPanelTab('validation');
           void runServerValidation(state.present);
         }}
-        onToggleCodePanel={() => setPanelTab((t) => (t === 'code' ? 'validation' : 'code'))}
+        onToggleCodePanel={() => {
+          if (panelCollapsed) {
+            setPanelCollapsed(false);
+            setPanelTab('code');
+          } else {
+            setPanelTab((t) => (t === 'code' ? 'validation' : 'code'));
+          }
+        }}
         onSave={() => void handleSave()}
         onBeforeAuthRedirect={() => {
           bypassNavBlockRef.current = true;
@@ -743,8 +967,8 @@ export function StudioPage() {
         }}
       />
 
-      {/* Primary desktop instrument grid: Palette (220px) | Canvas (1fr) | Inspector (280px) */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[224px_minmax(0,1fr)_288px] lg:items-start">
+      {/* Primary desktop instrument grid: Palette (248px) | Canvas + Validation/Code (1fr) | Inspector (304px) */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[248px_minmax(0,1fr)_304px] lg:items-start">
         <div className="hidden lg:block">
           <GatePalette
             activePlacementGate={activePlacementGate}
@@ -760,30 +984,61 @@ export function StudioPage() {
           />
         </div>
 
-        <CircuitCanvas
-          circuit={state.present}
-          selectedOperationId={state.selectedOperationId}
-          activePlacementGate={activePlacementGate}
-          draggingGate={draggingGate}
-          draggingOperationId={draggingOpId}
-          multiStepPlacement={multiStepPlacement}
-          diagnostics={activeValidation.diagnostics}
-          onSelectOperation={(opId) => dispatch({ type: 'SELECT_OPERATION', operationId: opId })}
-          onPlaceSingleOrStartMulti={placeSingleOrStartMulti}
-          onPickMultiStepQubit={handlePickMultiStepQubit}
-          onPickMeasureClbit={handlePickMeasureClbit}
-          onCancelPlacement={() => {
-            setActivePlacementGate(null);
-            setMultiStepPlacement(null);
-          }}
-          onMoveOperation={handleMoveOp}
-          onStartMoveDrag={(opId) => setDraggingOpId(opId)}
-          onEndMoveDrag={() => setDraggingOpId(null)}
-          onAddQubit={() => dispatch({ type: 'APPLY_CIRCUIT', circuit: addQubit(state.present) })}
-          onRemoveQubit={handleRemoveQubitRequest}
-          onAddClbit={() => dispatch({ type: 'APPLY_CIRCUIT', circuit: addClbit(state.present) })}
-          onRemoveClbit={handleRemoveClbitRequest}
-        />
+        <div className="min-w-0 space-y-4">
+          <CircuitCanvas
+            circuit={state.present}
+            selectedOperationId={state.selectedOperationId}
+            activePlacementGate={activePlacementGate}
+            draggingGate={draggingGate}
+            draggingOperationId={draggingOpId}
+            multiStepPlacement={multiStepPlacement}
+            diagnostics={activeValidation.diagnostics}
+            onSelectOperation={(opId) => dispatch({ type: 'SELECT_OPERATION', operationId: opId })}
+            onPlaceSingleOrStartMulti={placeSingleOrStartMulti}
+            onPickMultiStepQubit={handlePickMultiStepQubit}
+            onPickMeasureClbit={handlePickMeasureClbit}
+            onCancelPlacement={() => {
+              setActivePlacementGate(null);
+              setMultiStepPlacement(null);
+            }}
+            onMoveOperation={handleMoveOp}
+            onStartMoveDrag={(opId) => setDraggingOpId(opId)}
+            onEndMoveDrag={() => setDraggingOpId(null)}
+            onAddQubit={() => dispatch({ type: 'APPLY_CIRCUIT', circuit: addQubit(state.present) })}
+            onRemoveQubit={handleRemoveQubitRequest}
+            onAddClbit={() => dispatch({ type: 'APPLY_CIRCUIT', circuit: addClbit(state.present) })}
+            onRemoveClbit={handleRemoveClbitRequest}
+          />
+
+          <ValidationCodePanel
+            activeTab={panelTab}
+            onTabChange={(tab) => {
+              setPanelCollapsed(false);
+              setPanelTab(tab);
+            }}
+            valid={activeValidation.valid}
+            summary={summary}
+            diagnostics={activeValidation.diagnostics}
+            remoteValidating={remoteValidating}
+            remoteValidationError={remoteValidationError}
+            codeResult={codeResult}
+            codeLoading={codeLoading}
+            codeError={codeError}
+            serializedIr={serializeCircuit(state.present)}
+            irFilename={`${
+              (state.present.name || 'untitled-circuit')
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-|-$/g, '') || 'circuit'
+            }.qir.json`}
+            collapsed={panelCollapsed}
+            onToggleCollapsed={() => setPanelCollapsed((c) => !c)}
+            onRefreshCode={() => void runCodeGeneration(state.present)}
+            onInspectOperation={(opId) => {
+              dispatch({ type: 'SELECT_OPERATION', operationId: opId });
+            }}
+          />
+        </div>
 
         <div className="hidden lg:block">
           <GateInspector
@@ -816,30 +1071,6 @@ export function StudioPage() {
           />
         </div>
       </div>
-
-      <ValidationCodePanel
-        activeTab={panelTab}
-        onTabChange={setPanelTab}
-        valid={activeValidation.valid}
-        summary={summary}
-        diagnostics={activeValidation.diagnostics}
-        remoteValidating={remoteValidating}
-        remoteValidationError={remoteValidationError}
-        codeResult={codeResult}
-        codeLoading={codeLoading}
-        codeError={codeError}
-        serializedIr={serializeCircuit(state.present)}
-        irFilename={`${
-          (state.present.name || 'untitled-circuit')
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-|-$/g, '') || 'circuit'
-        }.qir.json`}
-        onRefreshCode={() => void runCodeGeneration(state.present)}
-        onInspectOperation={(opId) => {
-          dispatch({ type: 'SELECT_OPERATION', operationId: opId });
-        }}
-      />
 
       {/* Mobile/tablet accessible Gate Library drawer */}
       <Dialog
@@ -903,9 +1134,15 @@ export function StudioPage() {
 
       {/* Unsaved-change / destructive action confirmation */}
       <ConfirmDialog
-        open={pendingDiscard !== null}
+        open={pendingDiscard !== null || blockedNavControls !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingDiscard(null);
+          if (!open) {
+            setPendingDiscard(null);
+            const controls = blockedNavControlsRef.current;
+            blockedNavControlsRef.current = null;
+            setBlockedNavControls(null);
+            controls?.reset();
+          }
         }}
         title={
           pendingDiscard?.type === 'clear'
@@ -917,7 +1154,7 @@ export function StudioPage() {
         description={
           pendingDiscard?.type === 'clear'
             ? 'All placed gates and measurements will be cleared. You can undo this immediately.'
-            : 'Unsaved edits to this circuit will be replaced if you continue.'
+            : 'Unsaved edits to this circuit will be discarded if you continue.'
         }
         confirmLabel={
           pendingDiscard?.type === 'clear'
@@ -928,9 +1165,24 @@ export function StudioPage() {
         }
         confirmVariant="destructive"
         onConfirm={() => {
-          const action = pendingDiscard;
-          setPendingDiscard(null);
-          if (action) applyDiscardAction(action);
+          if (pendingDiscard !== null) {
+            const action = pendingDiscard;
+            setPendingDiscard(null);
+            applyDiscardAction(action);
+            return;
+          }
+          if (blockedNavControlsRef.current !== null) {
+            editEpochRef.current += 1;
+            saveSeqRef.current += 1;
+            activeSaveAbortRef.current?.abort();
+            if (!state.artifactId) {
+              clearGuestStudioDraft();
+            }
+            const controls = blockedNavControlsRef.current;
+            blockedNavControlsRef.current = null;
+            setBlockedNavControls(null);
+            controls.proceed();
+          }
         }}
       />
 
