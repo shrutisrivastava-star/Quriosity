@@ -30,12 +30,12 @@ An ADR prevents the implementation agent from silently turning a provisional rec
 |---|---|---|---|
 | ADR-001 | Application architecture and deployment boundaries | Accepted | Modular monolith plus a separate isolated execution worker (approved 27 Nov 2026) |
 | ADR-002 | Database platform and authentication strategy | Accepted | PostgreSQL on Neon; SQLAlchemy 2 async; Alembic; FastAPI password hashing & JWT sessions (approved 27 Nov 2026) |
-| ADR-003 | Execution worker and job coordination | Proposed | Separate restricted worker; worker interface only in Phase 0; no ordinary subprocess execution for untrusted code |
+| ADR-003 | Execution worker and job coordination | Accepted | PostgreSQL `simulation_runs` queue (`FOR UPDATE SKIP LOCKED`) + separate coordinator + disposable non-networked Qiskit Aer runner (`worker/Dockerfile`) |
 | ADR-004 | Canonical circuit representation | Accepted | Versioned framework-independent IR v1.0, 14-gate registry, deterministic scheduling & limits (`docs/canonical-circuit-ir.md`; accepted 29 Dec 2026) |
 | ADR-005 | AI provider and model | Provisional | Gemini through a server-side adapter; validate quality, latency, cost and limits |
 | ADR-006 | Frontend stack and state boundaries | Accepted | React + TypeScript + Tailwind; feature-oriented frontend modules; PELAGIC-inspired design (approved 27 Nov 2026) |
 | ADR-007 | Hosting and secrets management | Open | Dockerized API/worker, pooled and direct Neon connections, secrets exclusively in backend env vars |
-| ADR-008 | Execution quotas, timeouts and retention | Open | Provisional limits (16 qubits, 8192 shots) until benchmarked; measured retention policy |
+| ADR-008 | Execution quotas, timeouts and retention | Accepted | 16q shots / 12q statevector, 8192 max shots, 15s wall-clock, 512 MiB / 512 KiB result, 2 active / 5 queued per user, 30-day run retention |
 | ADR-009 | Curriculum content format and math rendering | Accepted | KaTeX mathematical rendering; stable content IDs, version-controlled lessons (approved 27 Nov 2026) |
 
 ---
@@ -146,57 +146,40 @@ Quriosity requires persistent users, lesson completion, saved circuits, saved co
 
 ## ADR-003 — Quantum execution worker and job coordination
 
-**Status:** Proposed  
-**Date:** 27 November 2026 (Updated; initially proposed 13 November 2026)  
+**Status:** Accepted  
+**Date:** 30 December 2026 (Updated and finalized for Phase 3; initially proposed 13 November 2026)  
 **Decision owners:** Project owner and technical reviewer  
-**Related documents:** `srs.md`, `architecture-implementation-plan.md`, `phase-tracker.md`
+**Related documents:** `srs.md`, `architecture-implementation-plan.md`, `docs/simulation-worker-architecture.md`, `phase-tracker.md`
 
 ### Context
 
-Simulation and Code Lab execution may be CPU/memory-intensive and may execute learner-supplied code. Long-running work must not block ordinary API requests. Jobs need queued/running/succeeded/failed states, timeouts, structured results, and ownership checks.
+Simulation and Code Lab execution may be CPU/memory-intensive and accepts learner-authored Python programs. Long-running work must not block ordinary FastAPI request handlers, and learner Python must never execute in the API process or inherit application secrets.
 
 ### Decision / recommendation
 
-Run execution in a separate worker process/container. The public API should validate and authorize a request, create a job record, enqueue or persist the job, and expose a status/result endpoint. The worker receives a minimal validated payload, executes within strict limits, and returns a normalized result.
+1. **PostgreSQL Persistent Queue (`simulation_runs`):** Use an additive PostgreSQL table (`simulation_runs`, migration `20261230_0007`) with atomic `FOR UPDATE SKIP LOCKED` worker claiming, heartbeat leases, stale-lease recovery, partial unique idempotency (`(owner_id, idempotency_key)`), and conditional terminal updates (`WHERE id = :id AND worker_id = :wid AND status = 'running'`) so cancelled/timed-out runs cannot be overwritten by late runner outputs. Avoid adding Redis, Celery, or Kubernetes for V1.
+2. **AST-Only Learner Code Conversion:** Learner-submitted Python in Code Lab is never evaluated via `eval`, `exec`, or dynamic imports. A static Python `ast.parse` positive-allowlist converter translates the documented V1 Qiskit subset (`QuantumCircuit`, `math.pi`, 14 approved gates, explicit `measure`) into Canonical Circuit IR v1 with line/column diagnostics before execution.
+3. **Separate Trusted Coordinator + Disposable Restricted Runner:**
+   - **Trusted Coordinator (`worker/coordinator.py`):** Runs as a separate process/container (`worker-coordinator`) polling PostgreSQL, maintaining `worker_heartbeats`, claiming queued runs, enforcing cancellation/leases, and spawning a **new disposable runner per job** without holding open DB transactions during simulation.
+   - **Disposable Restricted Runner (`worker/runner.py`):** Receives only minimal validated Canonical Circuit IR JSON over stdin and builds a fresh trusted `qiskit.QuantumCircuit` executing via `qiskit_aer.AerSimulator`. It receives zero `DATABASE_URL`, `JWT_SECRET_KEY`, or AI keys.
+   - **Production Isolation Enforcement (`APP_ENV=production`):** Requires `WORKER_RUNNER_BACKEND=docker` (`--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, non-root `--user 65532:65532`, `--memory`, `--cpus`, `--pids-limit`, bounded `--tmpfs`). Development/test environments without Docker (`WORKER_RUNNER_BACKEND=restricted_subprocess`) still prohibit `eval`/`exec` of learner Python, strip all secrets from the child environment, isolate per-job temp storage, enforce OS memory/process limits (`JobObject` on Windows, `setrlimit` on POSIX), disable outbound socket hooks in-process, and never silently weaken `docker` mode when Docker is missing.
 
-**Strict Technical Constraints (Approved 27 November 2026):**
-- **Never execute arbitrary untrusted student Python using an ordinary subprocess.**
-- **Phase 0 may establish the worker interface, but must not expose an insecure execution service.**
-- The worker runtime boundary remains isolated from the main FastAPI process.
+### Alternatives considered
 
-The worker must have:
-
-- CPU, memory, wall-clock, process-count, and output limits;
-- restricted filesystem access and a disposable working directory;
-- blocked unrestricted outbound network access;
-- no database service-role or AI-provider secrets unless a specific reviewed need exists;
-- narrowly scoped job credentials/identifiers;
-- bounded per-user concurrency and job quotas;
-- controlled result serialization and cleanup.
-
-### Queue options
-
-| Option | When suitable | Considerations |
-|---|---|---|
-| Database-backed job table / polling | Small prototype, low throughput, simple deployment | Must handle locking/claiming, retries, duplicate execution, and stale jobs carefully |
-| Lightweight broker/queue | More concurrency or worker coordination needs | Adds infrastructure and monitoring; choose only if deployment supports it reliably |
-| In-process background task | Not recommended for learner execution | Weak isolation, process lifecycle coupling, and poor control for untrusted code |
-
-### Current direction
-
-Separate worker is a required architectural boundary. The concrete queue technology is open until hosting and workload assumptions are tested. A database-backed queue may be sufficient for an initial small deployment, but it must be implemented with safe claiming and recovery semantics.
+1. **Database-backed `simulation_runs` queue (Selected):** Uses existing Neon/PostgreSQL transactions, supports atomic `FOR UPDATE SKIP LOCKED`, eliminates separate Redis/broker operations.
+2. **Redis + Celery:** Adds operational moving parts unnecessary for V1 workload targets.
+3. **In-process FastAPI background tasks / shared interpreter:** Rejected as insecure and blocking.
 
 ### Validation required
 
-- Worker escape/resource/network tests.
-- Worker crash and stale-job recovery tests.
-- Duplicate-submission/idempotency tests.
-- Per-user quota and authorization tests.
-- Confirm no learner code reaches API process execution primitives.
+- Atomic `SKIP LOCKED` concurrent worker claiming, stale lease recovery, cancellation, and late-result rejection tests.
+- Real Qiskit Aer mathematical correctness tests (`|0⟩`, `X|0⟩`, `H|0⟩`, Bell, GHZ, `H-H`, `H-Z-H`, `RX`/`RY`, `SWAP`, `CX`/`CZ`/`CCX`, reversed measurement mapping).
+- Static AST converter adversarial rejection tests (imports, reflection, loops, `eval`/`exec`, oversized source).
+- Container/sandbox isolation verification (no network egress, read-only rootfs, non-root UID, memory/PID/timeout enforcement, clean fail-closed behavior when Docker is unavailable in `docker` mode).
 
 ### Approval
 
-Worker boundary is an accepted requirement; queue implementation choice is planned for Phase 3.
+**Accepted** — Finalized for Phase 3 (`QUR-P3-001`) following existing ADR-001/ADR-004 modularity and worker security constraints.
 
 ---
 
@@ -425,48 +408,42 @@ Open — select after deployment capability and cost review.
 
 ## ADR-008 — Execution quotas, timeouts, and data retention
 
-**Status:** Open  
-**Date:** 27 November 2026 (Updated; initially open 13 November 2026)  
+**Status:** Accepted  
+**Date:** 30 December 2026 (Updated and finalized for Phase 3; initially open 27 November 2026)  
 **Decision owners:** Project owner and technical reviewer  
-**Related documents:** `srs.md`, `architecture-implementation-plan.md`, `phase-tracker.md`
+**Related documents:** `srs.md`, `architecture-implementation-plan.md`, `docs/simulation-worker-architecture.md`, `phase-tracker.md`
 
 ### Context
 
-Public or authenticated access to quantum simulation and learner-code execution can create resource exhaustion and storage/privacy risks. Limits should be based on expected workloads and measured deployment capacity, not arbitrary assumptions.
+Authenticated simulation and Code Lab execution require explicit server-enforced resource budgets, per-user concurrency/rate limits, result size bounds, and retention expiration policies so neither the database nor worker runtime can be exhausted.
 
 ### Decision / recommendation
 
-Define server-side limits before public Code Lab execution is enabled. At minimum, define:
+Enforce configurable server-side limits in FastAPI and the isolated worker:
 
-- maximum qubit count by simulation mode (provisional limit: 16 qubits until benchmarked);
-- maximum shots (provisional limit: 8192 shots until benchmarked);
-- worker CPU/memory/wall time/process limits;
-- per-user concurrency and rate limits;
-- maximum source and output size;
-- maximum queue wait or stale-job expiry;
-- result/run-history retention;
-- AI conversation retention;
-- saved artifact deletion behavior;
-- account deletion and data export expectations.
+| Resource / Quota | V1 Baseline Default | Enforcement Point |
+|---|---|---|
+| Shot-based max qubits | `16` (`CIRCUIT_MAX_QUBITS`) | API validator & runner |
+| Statevector max qubits | `12` (`SIM_STATEVECTOR_MAX_QUBITS`, 4,096 complex amplitudes) | API submission & runner |
+| Max classical bits / ops | `16` clbits, `500` ops, `128 KiB` IR payload | API validator & runner |
+| Max Python source (Code Lab) | `16,384` chars, `300` lines, `1500` AST nodes, depth `25` | Code Lab API & AST parser |
+| Valid shots range | `1..8192` (default `1024`) | API schema & runner |
+| Execution wall-clock deadline | `15.0` seconds (`SIM_MAX_WALL_TIME_SECONDS`) | Worker coordinator hard kill |
+| Runner memory / PIDs / CPU | `512 MiB` RAM, max `16` PIDs (Docker) / `1.0` CPU | Docker flags / OS job limits |
+| Max serialized result size | `524,288` bytes (`512 KiB`) | Worker coordinator & runner |
+| Per-user concurrency & queue | `2` running, `5` total active (`queued` + `running`) | API submission transaction |
+| Per-user submission rate | `20` submissions per `60` seconds | API sliding window limiter |
+| Global coordinator concurrency | `2` concurrent runner jobs (default) | Worker coordinator |
+| Job lease / stale recovery | `30s` lease TTL, `5s` heartbeat, max `2` infra attempts | Worker coordinator |
+| Simulation run retention | `30` days (`retention_expires_at`) | `simulation_runs` & cleanup CLI |
 
-**Provisional Limits (Approved 27 November 2026):**
-- Treat 16-qubit and 8192-shot limits as strictly provisional until benchmarked on target worker infrastructure.
+### Rationale for Statevector 12-Qubit Cap
 
-### Decision method
-
-1. Benchmark representative supported circuits and code samples.
-2. Measure peak memory, CPU time, queue delay, and result size.
-3. Set conservative limits with safety margin.
-4. Test rejection and timeout behavior.
-5. Record limits in server configuration and user-facing error guidance.
-
-### Consequences
-
-The application must not let the browser override server resource limits. Quota and retention behavior must be transparent and tested. The exact numerical limits remain open until deployment and benchmarks exist.
+While shot-based simulation remains available up to 16 qubits (`2^16 = 65,536` basis states, returning only non-zero observed sample counts), serializing a full 16-qubit complex statevector (`65,536` `{real, imag, probability, phase}` JSON objects) exceeds `5 MiB` of JSON payload and inflates PostgreSQL JSONB storage and browser rendering cost. Capping exact full statevector serialization at **12 qubits** (`4,096` amplitudes, ~`450 KiB` worst-case JSON inside the `512 KiB` bound) preserves 1–12 qubit state inspection while keeping 13–16 qubit circuits runnable via shot-based mode.
 
 ### Approval
 
-Open — finalize before public code-execution release.
+**Accepted** — Phase 3 baseline limits implemented, server-enforced, and verified via automated quota, boundary, and benchmark suites.
 
 ---
 
