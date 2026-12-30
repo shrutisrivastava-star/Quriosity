@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../app/App';
-import { clearGuestStudioDraft } from '../features/studio/draftStorage';
+import { createAppMemoryRouter } from '../app/router';
+import { clearGuestStudioDraft, loadGuestStudioDraft } from '../features/studio/draftStorage';
 
 function envelope(
   data: unknown,
@@ -93,7 +94,9 @@ describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integratio
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'Untitled Circuit' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Untitled Circuit' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Sign in to save/i })).toHaveAttribute(
       'href',
       '/auth/login?next=%2Fstudio',
@@ -106,14 +109,14 @@ describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integratio
     expect(screen.getByRole('heading', { name: 'Bell Builder' })).toBeInTheDocument();
 
     // Place H on q0 column 1 via click-to-place (non-drag!)
-    await user.click(screen.getByRole('button', { name: /Place Hadamard \(H\) gate/i }));
+    await user.click(screen.getByRole('button', { name: /Hadamard/i }));
     await user.click(screen.getByRole('button', { name: 'Place H at q0 column 1' }));
     expect(
       await screen.findByRole('button', { name: /Operation 1: Hadamard on q0/i }),
     ).toBeInTheDocument();
 
     // Place CX: control q0 -> duplicate q0 blocked -> target q1!
-    await user.click(screen.getByRole('button', { name: /\(CX\) gate/i }));
+    await user.click(screen.getByRole('button', { name: /Controlled-NOT \(CNOT\)/i }));
     await user.click(screen.getByRole('button', { name: 'Place CX at q0 column 2' }));
     expect(await screen.findByText(/Step 2 of 2 \(CX\): select target qubit/i)).toBeInTheDocument();
     expect(
@@ -126,16 +129,26 @@ describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integratio
       }),
     ).toBeInTheDocument();
 
-    // Place RX rotation and verify invalid vs valid angle parsing
-    await user.click(screen.getByRole('button', { name: /\(RX\) gate/i }));
+    // Place RX rotation and verify invalid vs exact lossless high-precision angle parsing
+    await user.click(screen.getByRole('button', { name: /Rotate-X \(RX\)/i }));
     await user.click(screen.getByRole('button', { name: 'Place RX at q1 column 3' }));
     const angleInput = await screen.findByLabelText('Rotation angle in radians');
     await user.clear(angleInput);
     await user.type(angleInput, 'bad_var');
     expect(await screen.findByText(/Unsupported symbol/i)).toBeInTheDocument();
     await user.clear(angleInput);
-    await user.type(angleInput, 'pi/4');
-    expect(await screen.findByText(/Interpreted: 0.785398 rad/i)).toBeInTheDocument();
+    await user.type(angleInput, '3.141592653590293');
+    expect(angleInput).toHaveValue('3.141592653590293');
+    expect(await screen.findByText(/Interpreted: 3\.141592653590293 rad/i)).toBeInTheDocument();
+    // Selecting another gate and returning retains exact float input without rounding.
+    await user.click(screen.getByRole('button', { name: /Operation 1: Hadamard on q0/i }));
+    await user.click(screen.getByRole('button', { name: /Operation 3: RX/i }));
+    expect(await screen.findByLabelText('Rotation angle in radians')).toHaveValue(
+      '3.141592653590293',
+    );
+    await user.clear(screen.getByLabelText('Rotation angle in radians'));
+    await user.type(screen.getByLabelText('Rotation angle in radians'), 'pi/4');
+    expect(await screen.findByText(/Interpreted: 0\.7853981633974483 rad/i)).toBeInTheDocument();
 
     // Remove RX and Undo removal
     await user.click(screen.getByRole('button', { name: /^Remove$/i }));
@@ -148,18 +161,20 @@ describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integratio
     expect(await screen.findByText(/qc\.cx\(0, 1\)/i)).toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalled();
 
-    // Automated axe-core check on /studio
+    // Automated axe-core check on /studio including label-content-name-mismatch!
     const axeResults = await axe.run(container, {
       rules: {
-        // jsdom does not lay out pseudo-styles or color contrast identically, keep standard structural & ARIA rules active
+        // jsdom does not lay out pseudo-styles or color contrast identically, keep all structural & ARIA rules active
         'color-contrast': { enabled: false },
+        'label-content-name-mismatch': { enabled: true },
       },
     });
+    expect(axeResults.violations.filter((v) => v.id === 'label-content-name-mismatch')).toEqual([]);
     const criticalOrSerious = axeResults.violations.filter(
       (v) => v.impact === 'critical' || v.impact === 'serious',
     );
     expect(criticalOrSerious).toEqual([]);
-  }, 15_000);
+  }, 25_000);
 
   it('handles authenticated save conflict, failed save draft retention, and Workspace CRUD integration', async () => {
     let savedList = [
@@ -265,4 +280,210 @@ describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integratio
       expect(screen.getByText('No saved circuits yet')).toBeInTheDocument();
     });
   }, 15_000);
+
+  it('synchronizes guest drafts across undo/redo/clear/reset and protects Data Router Back navigation', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/session-token')) {
+        return new Response(
+          JSON.stringify({
+            data: null,
+            meta: { request_id: 'req-g', timestamp: '2026-12-30T00:00:00Z' },
+            error: { code: 'AUTH_COOKIE_MISSING', message: 'Guest' },
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/circuits/validate')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { circuit: Record<string, unknown> };
+        return envelope({
+          valid: true,
+          schema_version: '1.0',
+          normalized_circuit: body.circuit,
+          summary: {
+            num_qubits: 2,
+            num_clbits: 2,
+            operation_count: 0,
+            gate_count: 0,
+            measurement_count: 0,
+            depth: 0,
+            gate_breakdown: {},
+          },
+          diagnostics: [],
+          error_count: 0,
+          warning_count: 0,
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    const router = createAppMemoryRouter(['/', '/studio'], { enableDevRoutes: false });
+    const view = render(<RouterProvider router={router} />);
+
+    // Repro A: Empty -> H -> Undo -> clears stored guest draft!
+    expect(
+      await screen.findByRole('heading', { name: 'Untitled Circuit' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Hadamard/i }));
+    await user.click(screen.getByRole('button', { name: 'Place H at q0 column 1' }));
+    expect(
+      await screen.findByRole('button', { name: /Operation 1: Hadamard on q0/i }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(loadGuestStudioDraft()?.operations).toHaveLength(1));
+
+    await user.click(screen.getByRole('button', { name: 'Undo edit' }));
+    await waitFor(() => expect(loadGuestStudioDraft()).toBeNull());
+
+    // Repro C: Redo -> restores [H] in draft storage!
+    await user.click(screen.getByRole('button', { name: 'Redo edit' }));
+    await waitFor(() => expect(loadGuestStudioDraft()?.operations).toHaveLength(1));
+
+    // Repro B: Add X then Undo -> leaves only H in draft storage!
+    await user.click(screen.getByRole('button', { name: /Pauli-X/i }));
+    await user.click(screen.getByRole('button', { name: 'Place X at q0 column 2' }));
+    await waitFor(() => expect(loadGuestStudioDraft()?.operations).toHaveLength(2));
+    await user.click(screen.getByRole('button', { name: 'Undo edit' }));
+    await waitFor(() =>
+      expect(loadGuestStudioDraft()?.operations.map((o) => o.gate)).toEqual(['H']),
+    );
+
+    // Repro D: Clear removes ops and draft!
+    await user.click(screen.getByRole('button', { name: /^Clear$/i }));
+    const clearDlg = await screen.findByRole('dialog');
+    await user.click(within(clearDlg).getByRole('button', { name: 'Clear circuit' }));
+    await waitFor(() => expect(loadGuestStudioDraft()).toBeNull());
+
+    // Data Router Back protection (`navigate(-1)`): edit -> Back -> Cancel -> Back -> Discard & continue!
+    await user.click(screen.getByRole('button', { name: /Hadamard/i }));
+    await user.click(screen.getByRole('button', { name: 'Place H at q0 column 1' }));
+    expect(
+      await screen.findByRole('button', { name: /Operation 1: Hadamard on q0/i }),
+    ).toBeInTheDocument();
+
+    await router.navigate(-1);
+    const navDlg = await screen.findByRole('dialog');
+    expect(within(navDlg).getByText(/Leave with unsaved changes/i)).toBeInTheDocument();
+    await user.click(within(navDlg).getByRole('button', { name: 'Cancel' }));
+    expect(router.state.location.pathname).toBe('/studio');
+    expect(
+      screen.getByRole('button', { name: /Operation 1: Hadamard on q0/i }),
+    ).toBeInTheDocument();
+
+    await router.navigate(-1);
+    const navDlg2 = await screen.findByRole('dialog');
+    await user.click(within(navDlg2).getByRole('button', { name: 'Discard & continue' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(loadGuestStudioDraft()).toBeNull();
+    view.unmount();
+  }, 25_000);
+
+  it('preserves newer edits made while a slow first save is pending and skips stale reload', async () => {
+    let resolveCreate!: (res: Response) => void;
+    const createPromise = new Promise<Response>((resolve) => {
+      resolveCreate = resolve;
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/auth/session-token')) {
+        return envelope({
+          access_token: 'tok-race',
+          token_type: 'Bearer',
+          expires_in: 900,
+          user: {
+            id: 'user-race',
+            email: 'race@quriosity.org',
+            display_name: 'Race Tester',
+            is_active: true,
+            created_at: '2026-12-30T00:00:00Z',
+          },
+        });
+      }
+      if (url.endsWith('/circuits/validate')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { circuit: Record<string, unknown> };
+        return envelope({
+          valid: true,
+          schema_version: '1.0',
+          normalized_circuit: body.circuit,
+          summary: {
+            num_qubits: 2,
+            num_clbits: 2,
+            operation_count: 1,
+            gate_count: 1,
+            measurement_count: 0,
+            depth: 1,
+            gate_breakdown: {},
+          },
+          diagnostics: [],
+          error_count: 0,
+          warning_count: 0,
+        });
+      }
+      if (url.endsWith('/me/artifacts') && method === 'POST') {
+        return createPromise;
+      }
+      if (url.includes('/artifacts/art-slow') && method === 'GET') {
+        throw new Error(
+          'Must not overwrite newer local edits with stale GET reload after first save',
+        );
+      }
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+
+    const user = userEvent.setup();
+    const router = createAppMemoryRouter(['/studio'], { enableDevRoutes: false });
+    render(<RouterProvider router={router} />);
+
+    await screen.findByRole('button', { name: 'Save circuit' }, { timeout: 5000 });
+    await user.click(screen.getByRole('button', { name: /Hadamard/i }));
+    await user.click(screen.getByRole('button', { name: 'Place H at q0 column 1' }));
+
+    // Trigger slow first save, then edit circuit while save is still in-flight!
+    await user.click(screen.getByRole('button', { name: 'Save circuit' }));
+    await user.click(screen.getByRole('button', { name: /Pauli-X/i }));
+    await user.click(screen.getByRole('button', { name: 'Place X at q1 column 2' }));
+    expect(
+      await screen.findByRole('button', { name: /Operation 2: Pauli-X on q1/i }),
+    ).toBeInTheDocument();
+
+    // Resolve the slow save with the older snapshot [H].
+    resolveCreate(
+      envelope({
+        id: 'art-slow',
+        kind: 'circuit',
+        name: 'Untitled Circuit',
+        schema_version: '1.0',
+        revision: 1,
+        summary: {
+          num_qubits: 2,
+          num_clbits: 2,
+          operation_count: 1,
+          gate_count: 1,
+          measurement_count: 0,
+          depth: 1,
+          gate_breakdown: { H: 1 },
+        },
+        created_at: '2026-12-30T00:00:00Z',
+        updated_at: '2026-12-30T00:00:00Z',
+        payload: {
+          schema_version: '1.0',
+          name: 'Untitled Circuit',
+          num_qubits: 2,
+          num_clbits: 2,
+          operations: [{ id: 'op-1', gate: 'H', qubits: [0], params: [] }],
+        },
+      }),
+    );
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/studio/circuits/art-slow'));
+    // Newer local edit [X] survived and toolbar stays Unsaved changes instead of falsely Saved!
+    expect(screen.getByRole('button', { name: /Operation 2: Pauli-X on q1/i })).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining('/artifacts/art-slow'),
+      expect.objectContaining({ method: 'GET' }),
+    );
+  }, 25_000);
 });

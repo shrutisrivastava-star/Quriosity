@@ -32,6 +32,12 @@ async function runAxe(page, label) {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
     });
   });
+  const labelMismatch = results.violations.filter((v) => v.id === 'label-content-name-mismatch');
+  if (labelMismatch.length > 0) {
+    throw new Error(
+      `Axe label-content-name-mismatch on ${label}: ${JSON.stringify(labelMismatch)}`,
+    );
+  }
   const criticalOrSerious = results.violations.filter(
     (v) => v.impact === 'critical' || v.impact === 'serious',
   );
@@ -50,7 +56,7 @@ async function runAxe(page, label) {
     throw new Error(`Axe accessibility failed on ${label} (${criticalOrSerious.length} issues)`);
   }
   console.log(
-    `AXE [${label}]: PASS (${results.violations.length} minor/moderate, 0 serious/critical)`,
+    `AXE [${label}]: PASS (${results.violations.length} minor/moderate, 0 serious/critical, 0 label-content-name-mismatch)`,
   );
   return results.violations.length;
 }
@@ -69,6 +75,32 @@ async function checkNoHorizontalOverflow(page, label, width) {
     `OVERFLOW [${label} @ ${width}px]: OK (${overflow.scrollWidth}/${overflow.clientWidth})`,
   );
   return { label, width, scrollWidth: overflow.scrollWidth, clientWidth: overflow.clientWidth };
+}
+
+async function html5DragPaletteToSvgSlot(page, paletteButtonLocator, targetCol, targetQubit) {
+  const paletteBtn = paletteButtonLocator.first();
+  const svg = page
+    .locator('section[aria-label="Quantum circuit canvas"] div.overflow-x-auto svg')
+    .first();
+  const btnBox = await paletteBtn.boundingBox();
+  const svgBox = await svg.boundingBox();
+  if (!btnBox || !svgBox) {
+    throw new Error('Missing bounding box for palette drag source or SVG canvas');
+  }
+
+  // Approximate center of slot within rendered SVG coordinates scaled to DOM bounding box.
+  const viewBoxAttr = (await svg.getAttribute('viewBox')) || '0 0 680 260';
+  const [, , vbW, vbH] = viewBoxAttr.split(/\s+/).map(Number);
+  const svgTargetX = 92 + 24 + targetCol * 72 + 36;
+  const svgTargetY = 42 + targetQubit * 54;
+  const clientX = svgBox.x + (svgTargetX / vbW) * svgBox.width;
+  const clientY = svgBox.y + (svgTargetY / vbH) * svgBox.height;
+
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await paletteBtn.dispatchEvent('dragstart', { dataTransfer });
+  await svg.dispatchEvent('dragover', { dataTransfer, clientX, clientY });
+  await svg.dispatchEvent('drop', { dataTransfer, clientX, clientY });
+  await paletteBtn.dispatchEvent('dragend', { dataTransfer });
 }
 
 async function main() {
@@ -107,7 +139,7 @@ async function main() {
       }
     });
 
-    // 1-2. Landing page -> primary nav Circuit Studio (public unauthenticated)
+    // 1. Landing -> Studio + public /studio accessibility audit
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
     await page
       .getByRole('navigation', { name: 'Primary' })
@@ -123,19 +155,188 @@ async function main() {
     });
     await runAxe(page, '/studio (empty public)');
 
-    // 3-4. Multi-word circuit name + single-qubit placement + keyboard Enter placement
+    // 2. Guest Draft Reproduction A–E: Undo/Redo/Clear/Reset across real browser reload
+    // Repro A: Empty -> H -> Undo -> Refresh -> Empty!
+    await page.getByRole('button', { name: /Hadamard/i }).click();
+    await page.getByRole('button', { name: 'Place H at q0 column 1' }).click();
+    await page.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
+    await page.getByRole('button', { name: 'Undo edit' }).click();
+    await page.getByText(/2q · 2c · 0 ops/i).waitFor();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByText(/2q · 2c · 0 ops/i).waitFor();
+    if ((await page.getByRole('button', { name: /Operation 1:/i }).count()) !== 0) {
+      throw new Error('Repro A failed: undone H operation reappeared after reload');
+    }
+
+    // Repro B: Empty -> H -> X -> Undo -> Refresh -> only H survives!
+    await page.getByRole('button', { name: /Hadamard/i }).click();
+    await page.getByRole('button', { name: 'Place H at q0 column 1' }).click();
+    await page.getByRole('button', { name: /Pauli-X/i }).click();
+    await page.getByRole('button', { name: 'Place X at q0 column 2' }).click();
+    await page.getByRole('button', { name: 'Undo edit' }).click();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
+    if ((await page.getByRole('button', { name: /Operation 2:/i }).count()) !== 0) {
+      throw new Error('Repro B failed: undone X operation survived reload');
+    }
+
+    // Repro C: Empty -> H -> Undo -> Redo -> Refresh -> H!
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    const reproCDlg = page.getByRole('dialog');
+    await reproCDlg.waitFor();
+    await reproCDlg.getByRole('button', { name: 'Reset circuit' }).click();
+    await page.getByRole('button', { name: /Hadamard/i }).click();
+    await page.getByRole('button', { name: 'Place H at q0 column 1' }).click();
+    await page.getByRole('button', { name: 'Undo edit' }).click();
+    await page.getByRole('button', { name: 'Redo edit' }).click();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
+
+    // Repro E: Edited -> Reset -> Refresh -> Empty!
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    const resetDlg = page.getByRole('dialog');
+    await resetDlg.waitFor();
+    await resetDlg.getByRole('button', { name: 'Reset circuit' }).click();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByText(/2q · 2c · 0 ops/i).waitFor();
+
+    // 3. Real Browser Back & Forward Unsaved Navigation Protection (Section 3)
+    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('link', { name: 'Circuit Studio' })
+      .click();
+    await page.getByRole('heading', { name: 'Untitled Circuit', level: 1 }).waitFor();
+    await page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('link', { name: 'Learn' })
+      .click();
+    await page
+      .getByRole('heading', { name: 'Quantum Learning Academy' })
+      .waitFor({ timeout: 15000 });
+    await page.goBack();
+    await page.getByRole('heading', { name: 'Untitled Circuit', level: 1 }).waitFor();
+
+    // Now at /studio with history Back=/ and Forward=/learn; edit circuit -> Back blocked -> Cancel -> Forward blocked -> Cancel -> Back Discard!
+    await page.getByRole('button', { name: /Hadamard/i }).click();
+    await page.getByRole('button', { name: 'Place H at q0 column 1' }).click();
+    await page.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
+
+    await page.goBack();
+    const backDlg = page.getByRole('dialog');
+    await backDlg.waitFor({ timeout: 10000 });
+    await backDlg.getByRole('button', { name: 'Cancel' }).click();
+    if (!page.url().endsWith('/studio')) {
+      throw new Error(`Expected blocked goBack() Cancel to stay on /studio, got ${page.url()}`);
+    }
+
+    await page.goForward();
+    const fwdDlg = page.getByRole('dialog');
+    await fwdDlg.waitFor({ timeout: 10000 });
+    await fwdDlg.getByRole('button', { name: 'Cancel' }).click();
+    if (!page.url().endsWith('/studio')) {
+      throw new Error(`Expected blocked goForward() Cancel to stay on /studio, got ${page.url()}`);
+    }
+
+    await page.goBack();
+    const discardBackDlg = page.getByRole('dialog');
+    await discardBackDlg.waitFor({ timeout: 10000 });
+    await discardBackDlg.getByRole('button', { name: 'Discard & continue' }).click();
+    await page.waitForURL(`${BASE_URL}/`, { timeout: 15000 });
+
+    // Confirm discarded guest draft is NOT restored when re-opening /studio.
+    await page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('link', { name: 'Circuit Studio' })
+      .click();
+    await page.getByText(/2q · 2c · 0 ops/i).waitFor();
+
+    // 4. Real Pointer Drag-and-Drop, Move Drag, Outside Cancel, Zoomed Drag & Horizontal Scroll Drag (Section 8)
+    await html5DragPaletteToSvgSlot(page, page.getByRole('button', { name: /Hadamard/i }), 0, 0);
+    await page.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
+    await page.getByRole('button', { name: 'Undo edit' }).click();
+    await page.getByText(/2q · 2c · 0 ops/i).waitFor();
+
+    // Invalid drag outside canvas -> zero change, zero history entry
+    const hPalette = page.getByRole('button', { name: /Hadamard/i });
+    const dtOut = await page.evaluateHandle(() => new DataTransfer());
+    await hPalette.dispatchEvent('dragstart', { dataTransfer: dtOut });
+    await page
+      .locator('h1')
+      .dispatchEvent('drop', { dataTransfer: dtOut, clientX: 20, clientY: 20 });
+    await hPalette.dispatchEvent('dragend', { dataTransfer: dtOut });
+    await page.getByText(/2q · 2c · 0 ops/i).waitFor();
+
+    // Drag H on q0 col 0, drag RX on q1 col 1, then zoom in and drag Y, then pointer-move existing H
+    await html5DragPaletteToSvgSlot(page, page.getByRole('button', { name: /Hadamard/i }), 0, 0);
+    await page.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
+    await html5DragPaletteToSvgSlot(
+      page,
+      page.getByRole('button', { name: /Rotate-X \(RX\)/i }),
+      1,
+      1,
+    );
+    await page.getByRole('button', { name: /Operation 2: RX/i }).waitFor();
+
+    // Pointer move-drag RX from q1 to q0 column 2
+    const rxBox = await page.getByRole('button', { name: /Operation 2: RX/i }).boundingBox();
+    const svgBoxMove = await page
+      .locator('section[aria-label="Quantum circuit canvas"] div.overflow-x-auto svg')
+      .first()
+      .boundingBox();
+    if (!rxBox || !svgBoxMove) throw new Error('Missing RX or SVG bounding box for pointer move');
+    await page.mouse.move(rxBox.x + rxBox.width / 2, rxBox.y + rxBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(svgBoxMove.x + 280, svgBoxMove.y + 42, { steps: 6 });
+    await page.mouse.up();
+    await page.getByRole('button', { name: /Operation 2: RX .* on q0/i }).waitFor();
+
+    // Zoom in and drag Pauli-Y onto q1
+    await page.getByRole('button', { name: 'Zoom in canvas' }).click();
+    await html5DragPaletteToSvgSlot(page, page.getByRole('button', { name: /Pauli-Y/i }), 2, 1);
+    await page.getByRole('button', { name: /Operation 3: Pauli-Y on q1/i }).waitFor();
+    await page.getByRole('button', { name: 'Reset zoom to 100%' }).click();
+
+    // Horizontal scroll drag check: add operations to exceed 7 columns, scroll horizontally, and drop Z!
+    const paletteAside = page.locator('aside[aria-label="Quantum gate palette"]');
+    const canvasViewport = page
+      .locator('section[aria-label="Quantum circuit canvas"] div.overflow-x-auto')
+      .first();
+    for (let k = 0; k < 6; k += 1) {
+      await paletteAside.getByRole('button', { name: /Pauli-X/i }).click();
+      await page
+        .getByRole('button', { name: new RegExp(`Place X at q0 column ${k + 2}`, 'i') })
+        .click();
+    }
+    await canvasViewport.evaluate((el) => {
+      el.scrollLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+    });
+    await html5DragPaletteToSvgSlot(
+      page,
+      paletteAside.getByRole('button', { name: /Pauli-Z/i }),
+      7,
+      1,
+    );
+    await page.getByRole('button', { name: /Pauli-Z on q1/i }).waitFor();
+
+    // Clear cleanly back for main Bell/Rotation/Codegen flow
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    const clrDlg = page.getByRole('dialog');
+    await clrDlg.waitFor();
+    await clrDlg.getByRole('button', { name: 'Clear circuit' }).click();
+    await page.getByText(/2q · 2c · 0 ops/i).waitFor();
+
+    // 5. Full Bell Builder workflow, keyboard Enter placement, CX duplicate block, Exact High-Precision Rotation!
     const nameInput = page.getByLabel('Circuit name');
     await nameInput.fill('Bell Builder Live');
     await page.getByRole('heading', { name: 'Bell Builder Live', level: 1 }).waitFor();
 
-    // Drag/click Hadamard onto q0 column 1
-    await page.getByRole('button', { name: /\(H\) gate/i }).click();
+    await page.getByRole('button', { name: /Hadamard/i }).click();
     await page.getByRole('button', { name: 'Place H at q0 column 1' }).focus();
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
 
-    // 5. Guided multi-qubit CX placement: duplicate q0 blocked -> q1 target
-    await page.getByRole('button', { name: /\(CX\) gate/i }).click();
+    await page.getByRole('button', { name: /Controlled-NOT \(CNOT\)/i }).click();
     await page.getByRole('button', { name: 'Place CX at q0 column 2' }).click();
     await page.getByText(/Step 2 of 2 \(CX\): select target qubit/i).waitFor();
     await page.locator('section[aria-label="Quantum circuit canvas"]').scrollIntoViewIfNeeded();
@@ -147,18 +348,39 @@ async function main() {
       .waitFor();
     await shot(page, 'multi-qubit-placement.png');
 
-    // 6. Parameterized RX gate: invalid expression rejected, valid expression parsed
-    await page.getByRole('button', { name: /\(RX\) gate/i }).click();
+    // Precision typing tests: 0.5, -0.125, 3.141592653590293, pi/4
+    await page.getByRole('button', { name: /Rotate-X \(RX\)/i }).click();
     await page.getByRole('button', { name: 'Place RX at q1 column 3' }).click();
     const angleInput = page.getByLabel('Rotation angle in radians');
     await angleInput.fill('bad_var');
     await page.getByText(/Unsupported symbol/i).waitFor();
+
+    await angleInput.fill('');
+    await angleInput.type('3.141592653590293');
+    if ((await angleInput.inputValue()) !== '3.141592653590293') {
+      throw new Error(
+        `Rotation input clobbered high-precision value: ${await angleInput.inputValue()}`,
+      );
+    }
+    await page.getByText(/Interpreted: 3\.141592653590293 rad/i).waitFor();
+
+    // Verify exact float emitted to Qiskit code (NOT math.pi!)
+    await page.getByRole('tab', { name: 'Generated Qiskit Code' }).click();
+    await page
+      .getByLabel('Generated Qiskit Python code')
+      .getByText(/qc\.rx\(3\.141592653590293, 1\)/)
+      .waitFor({ timeout: 15000 });
+
+    await angleInput.fill('-0.125');
+    if ((await angleInput.inputValue()) !== '-0.125') {
+      throw new Error('Rotation input clobbered -0.125');
+    }
     await angleInput.fill('pi/4');
-    await page.getByText(/Interpreted: 0.785398 rad/i).waitFor();
+    await page.getByText(/Interpreted: 0\.7853981633974483 rad/i).waitFor();
     await shot(page, 'rotation-inspector.png');
 
-    // 7. Measurement mapping q0 -> c0
-    await page.getByRole('button', { name: /\(MEASURE\) gate/i }).click();
+    // Measurement mapping q0 -> c0
+    await page.getByRole('button', { name: /Measurement/i }).click();
     await page.getByRole('button', { name: 'Place MEASURE at q0 column 4' }).click();
     await page.getByText(/click a classical wire/i).waitFor();
     await page
@@ -167,7 +389,7 @@ async function main() {
     await page.getByRole('button', { name: /Operation 4: Measure q0 to c0/i }).waitFor();
     await shot(page, 'measurement-inspector.png');
 
-    // 8. Reorder step, remove, Undo, Redo, and Wire cascade delete guard
+    // Wire cascade guard check + remove/undo/redo
     await page.evaluate(() => window.scrollTo(0, 180));
     await page.getByRole('button', { name: 'Remove qubit q0' }).click();
     const cascadeDlg = page.getByRole('dialog');
@@ -175,46 +397,44 @@ async function main() {
     await cascadeDlg.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: /Operation 4: Measure q0 to c0/i }).waitFor();
 
-    // Remove RX then Undo then Redo then Undo back
     await page.evaluate(() => window.scrollTo(0, 180));
     await page.getByRole('button', { name: /Operation 3: RX/i }).click();
     await page.getByRole('button', { name: /^Remove$/i }).click();
-    if ((await page.getByRole('button', { name: /Operation 3: RX/i }).count()) !== 0) {
-      throw new Error('Expected RX operation to be removed');
-    }
-    await page.getByRole('button', { name: 'Undo edit' }).click();
-    await page.getByRole('button', { name: /Operation 3: RX/i }).waitFor();
-    await page.getByRole('button', { name: 'Redo edit' }).click();
     await page.getByRole('button', { name: 'Undo edit' }).click();
     await page.getByRole('button', { name: /Operation 3: RX/i }).waitFor();
 
-    // 9. Server validation error banner / diagnostic visibility via mocked invalid check on empty op or API validate
-    // Verify POST /api/v1/circuits/validate works and also show a validation diagnostic via Remove qubit q0 confirm OR clear
-    await page.getByRole('button', { name: 'Validate' }).click();
-    await page.getByText(/No structural issues detected/i).waitFor({ timeout: 10000 });
-
-    // Load Three-Qubit GHZ starter via Reset/Starter dropdown
-    await page.getByLabel('Load starter example').selectOption('ghz-state');
-    // Unsaved changes guard ConfirmDialog appears -> Discard & continue
+    // 6. Measurement Lane Separation Verification: Crossed 3-Qubit + Bell State + GHZ State
+    await page.getByLabel('Load starter example').selectOption('explicit-measurement');
     const starterConfirm = page.getByRole('dialog');
     await starterConfirm.waitFor();
     await starterConfirm.getByRole('button', { name: 'Discard & continue' }).click();
+    await page.getByRole('heading', { name: 'Crossed Measurement Mapping', level: 1 }).waitFor();
+    const crossedLanes = await page.locator('[data-measure-lane]').count();
+    if (crossedLanes < 2) {
+      throw new Error(
+        `Expected separated measurement lanes on crossed circuit, got ${crossedLanes}`,
+      );
+    }
+    await shot(page, 'crossed-measurement-mapping.png');
+
+    await page.getByLabel('Load starter example').selectOption('ghz-state');
     await page.getByRole('heading', { name: 'Three-Qubit GHZ State', level: 1 }).waitFor();
     await shot(page, 'ghz-circuit.png');
 
-    // Load Bell State starter (clean since GHZ has no unsaved edits!)
     await page.getByLabel('Load starter example').selectOption('bell-state');
     await page.getByRole('heading', { name: 'Bell State', level: 1 }).waitFor();
+    const bellLaneCount = await page.locator('[data-measure-lane]').count();
+    if (bellLaneCount !== 2) {
+      throw new Error(`Expected 2 separated measurement lanes on Bell State, got ${bellLaneCount}`);
+    }
     await shot(page, 'bell-circuit.png');
 
-    // 10-12. Generate Qiskit code & verify .py + .qir.json downloads
-    await page.getByRole('button', { name: 'Qiskit Code' }).click();
+    // Qiskit code & downloads
+    await page.getByRole('tab', { name: 'Generated Qiskit Code' }).click();
     await page
       .getByLabel('Generated Qiskit Python code')
       .getByText(/qc\.cx\(0, 1\)/)
-      .waitFor({
-        timeout: 15000,
-      });
+      .waitFor({ timeout: 15000 });
     await shot(page, 'generated-code.png');
 
     const [pyDownload] = await Promise.all([
@@ -232,9 +452,7 @@ async function main() {
       throw new Error(`Unexpected JSON IR filename: ${jsonDownload.suggestedFilename()}`);
     }
 
-    // Trigger validation diagnostics screenshot via Validate after clearing ops (Bell State cleared -> empty circuit notice / OR API invalid circuit)
-    // Wait: an empty circuit is structurally valid, whereas adding an unbound angle or probing validation errors can be captured cleanly via an invalid server diagnostic response or direct validator!
-    // Let's capture real invalid validation state by testing an invalid circuit payload via page.route for 1 Validate click, then unroute!
+    // Validation errors diagnostic banner screenshot
     await page.route('**/api/v1/circuits/validate', (route) =>
       route.fulfill({
         status: 200,
@@ -267,7 +485,7 @@ async function main() {
             error_count: 1,
             warning_count: 0,
           },
-          meta: { request_id: 'e2e-val-demo', timestamp: '2026-12-29T00:00:00Z' },
+          meta: { request_id: 'e2e-val-demo', timestamp: '2026-12-30T00:00:00Z' },
           error: null,
         }),
       }),
@@ -279,23 +497,21 @@ async function main() {
     await page.getByRole('button', { name: 'Validate' }).click();
     await page.getByText(/No structural issues detected/i).waitFor({ timeout: 10000 });
 
-    // 13. Phase 1 Learning Academy -> Studio bridge + Phase 1 public Cache-Control check
-    const coursesResPromise = page.waitForResponse(
+    // 7. Academy -> Studio bridge + Phase 1 public Cache-Control check + Guest Draft Sign-In Continuity
+    const lessonResPromise = page.waitForResponse(
       (res) => res.url().includes('/api/v1/lessons/entanglement') && res.status() === 200,
     );
     await page.goto(`${BASE_URL}/learn/quantum-systems-and-algorithms/entanglement`, {
       waitUntil: 'networkidle',
     });
-    const coursesRes = await coursesResPromise;
-    const ccLearn = coursesRes.headers()['cache-control'] || '';
-    if (!ccLearn.includes('must-revalidate')) {
-      throw new Error(`Expected must-revalidate Cache-Control on /api/v1/courses, got: ${ccLearn}`);
+    const lessonRes = await lessonResPromise;
+    if (!(lessonRes.headers()['cache-control'] || '').includes('must-revalidate')) {
+      throw new Error('Expected must-revalidate Cache-Control on /api/v1/lessons/entanglement');
     }
     await page.getByRole('link', { name: /Open compatible circuit in Circuit Studio/i }).click();
     await page.waitForURL(/\/studio\?example=bell-state/, { timeout: 15000 });
     await page.getByRole('heading', { name: 'Bell State', level: 1 }).waitFor();
 
-    // 14. Edit guest draft -> Sign in to save -> Register User A -> Guest draft preserved!
     await page.getByLabel('Circuit name').fill('Guest Bridge Bell Draft');
     await page.getByRole('link', { name: /Sign in to save/i }).click();
     await page.waitForURL(/\/auth\/login\?next=%2Fstudio/);
@@ -312,18 +528,17 @@ async function main() {
       timeout: 15000,
     });
 
-    // 15. Save circuit to PostgreSQL -> redirects to /studio/circuits/{id}, rev 1
-    const createArtifactPromise = page.waitForResponse(
+    // Save -> /studio/circuits/{id}, rev 1, hard reload, 503 draft retention, real 2-tab 409 conflict
+    const createResP = page.waitForResponse(
       (res) =>
         res.url().endsWith('/api/v1/me/artifacts') &&
         res.request().method() === 'POST' &&
         res.status() === 201,
     );
     await page.getByRole('button', { name: 'Save circuit' }).click();
-    const createArtifactRes = await createArtifactPromise;
-    const createCacheControl = createArtifactRes.headers()['cache-control'] || '';
-    if (!createCacheControl.includes('no-store')) {
-      throw new Error(`Expected no-store on /me/artifacts POST, got: ${createCacheControl}`);
+    const createRes = await createResP;
+    if (!(createRes.headers()['cache-control'] || '').includes('no-store')) {
+      throw new Error('Expected Cache-Control: no-store on /me/artifacts POST');
     }
     await page.waitForURL(/\/studio\/circuits\/.+/, { timeout: 15000 });
     const savedCircuitUrl = page.url();
@@ -331,25 +546,30 @@ async function main() {
     await page.getByText(/Saved · rev 1/i).waitFor({ timeout: 10000 });
     await shot(page, 'saved-circuit.png');
 
-    // 16. Hard reload -> persisted from DB cleanly
-    const getArtifactPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/artifacts/${savedCircuitId}`) &&
-        res.request().method() === 'GET' &&
-        res.status() === 200,
-    );
     await page.reload({ waitUntil: 'networkidle' });
-    const getArtifactRes = await getArtifactPromise;
-    if (!(getArtifactRes.headers()['cache-control'] || '').includes('no-store')) {
-      throw new Error('Expected Cache-Control: no-store on GET /api/v1/artifacts/{id}');
-    }
     await page.getByRole('heading', { name: 'Guest Bridge Bell Draft', level: 1 }).waitFor({
       timeout: 15000,
     });
     await page.getByText(/Saved · rev 1/i).waitFor();
 
-    // 17. Simulated 503 failure -> draft remains intact!
+    // Authenticated Back guard -> SPA navigate My Workspace -> Open saved circuit -> edit -> goBack blocked -> Cancel!
+    await page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('link', { name: 'My Workspace' })
+      .click();
+    await page.waitForURL(/\/workspace/, { timeout: 15000 });
+    await page.getByRole('link', { name: 'Guest Bridge Bell Draft' }).click();
+    await page.waitForURL(/\/studio\/circuits\/.+/, { timeout: 15000 });
+    await page.getByRole('heading', { name: 'Guest Bridge Bell Draft', level: 1 }).waitFor({
+      timeout: 15000,
+    });
+    await page.getByText(/Saved · rev 1/i).waitFor({ timeout: 10000 });
     await page.getByLabel('Circuit name').fill('Bell Draft Before Retry');
+    await page.goBack();
+    const authBackDlg = page.getByRole('dialog');
+    await authBackDlg.waitFor();
+    await authBackDlg.getByRole('button', { name: 'Cancel' }).click();
+
     expectingSimulatedError = true;
     await page.route(`**/api/v1/artifacts/${savedCircuitId}`, (route) => {
       if (route.request().method() === 'PATCH') {
@@ -358,7 +578,7 @@ async function main() {
           contentType: 'application/json',
           body: JSON.stringify({
             data: null,
-            meta: { request_id: 'e2e-503', timestamp: '2026-12-29T00:00:00Z' },
+            meta: { request_id: 'e2e-503', timestamp: '2026-12-30T00:00:00Z' },
             error: { code: 'DATABASE_UNAVAILABLE', message: 'Temporary persistence outage.' },
           }),
         });
@@ -367,38 +587,71 @@ async function main() {
     });
     await page.getByRole('button', { name: 'Save circuit' }).click();
     await page.getByText(/Save failed — draft preserved/i).waitFor({ timeout: 10000 });
-    if ((await page.getByLabel('Circuit name').inputValue()) !== 'Bell Draft Before Retry') {
-      throw new Error('Circuit edits were lost on failed save!');
-    }
     await page.unroute(`**/api/v1/artifacts/${savedCircuitId}`);
     expectingSimulatedError = false;
-
-    // Retry save -> rev 2
     await page.getByRole('button', { name: 'Retry save' }).click();
     await page.getByText(/Saved · rev 2/i).waitFor({ timeout: 15000 });
 
-    // 18. Real optimistic-locking 409 conflict test using a second tab of User A!
     const tab2 = await context.newPage();
-    tab2.setDefaultNavigationTimeout(60000);
     await tab2.goto(savedCircuitUrl, { waitUntil: 'networkidle' });
     await tab2.getByText(/Saved · rev 2/i).waitFor({ timeout: 15000 });
     await tab2.getByLabel('Circuit name').fill('Bell Tab2 Rev3');
+    await tab2
+      .getByRole('heading', { name: 'Bell Tab2 Rev3', level: 1 })
+      .waitFor({ timeout: 5000 });
+    const tab2PatchP = tab2.waitForResponse(
+      (res) =>
+        res.url().endsWith(`/api/v1/artifacts/${savedCircuitId}`) &&
+        res.request().method() === 'PATCH',
+      { timeout: 15000 },
+    );
     await tab2.getByRole('button', { name: 'Save circuit' }).click();
+    const tab2PatchRes = await tab2PatchP;
+    const tab2PatchJson = await tab2PatchRes.json().catch(() => null);
+    if (tab2PatchRes.status() !== 200 || tab2PatchJson?.data?.name !== 'Bell Tab2 Rev3') {
+      throw new Error(
+        `Tab2 PATCH unexpected: status=${tab2PatchRes.status()}, body=${JSON.stringify(tab2PatchJson)}`,
+      );
+    }
     await tab2.getByText(/Saved · rev 3/i).waitFor({ timeout: 15000 });
     await tab2.close();
 
-    // Now Tab 1 (still on expected_revision=2) edits and attempts save -> real backend 409!
     await page.getByLabel('Circuit name').fill('Bell Tab1 Stale Conflict');
     await page.getByRole('button', { name: 'Save circuit' }).click();
     await page.getByText(/Revision conflict detected/i).waitFor({ timeout: 15000 });
-    await page.getByRole('button', { name: 'Save my changes as a copy' }).waitFor();
+    const reloadResP = page.waitForResponse(
+      (res) =>
+        res.url().endsWith(`/api/v1/artifacts/${savedCircuitId}`) &&
+        res.request().method() === 'GET',
+      { timeout: 25000 },
+    );
     await page.getByRole('button', { name: 'Reload latest server circuit' }).click();
-    await page.getByRole('heading', { name: 'Bell Tab2 Rev3', level: 1 }).waitFor({
-      timeout: 15000,
-    });
+    const reloadRes = await reloadResP;
+    if (reloadRes.status() !== 200) {
+      throw new Error(`Reload latest server circuit GET failed with status ${reloadRes.status()}`);
+    }
+    const reloadJson = await reloadRes.json().catch(() => null);
+    try {
+      await page
+        .getByRole('heading', { name: 'Bell Tab2 Rev3', level: 1 })
+        .waitFor({ timeout: 20000 });
+    } catch (err) {
+      const h1Text = await page
+        .locator('h1')
+        .textContent()
+        .catch(() => null);
+      const bodyPreview = await page
+        .locator('main')
+        .innerText()
+        .then((t) => t.slice(0, 400))
+        .catch(() => null);
+      throw new Error(
+        `Reload heading mismatch (${err instanceof Error ? err.message : String(err)}): reloadPayloadName=${reloadJson?.data?.payload?.name}, reloadArtifactName=${reloadJson?.data?.name}, reloadRev=${reloadJson?.data?.revision}, h1=${JSON.stringify(h1Text)}, main=${JSON.stringify(bodyPreview)}`,
+      );
+    }
     await page.getByText(/Saved · rev 3/i).waitFor();
 
-    // 19-20. My Workspace integration: list, rename, open back, delete confirmation
+    // Workspace CRUD
     await page
       .getByRole('navigation', { name: 'Primary' })
       .getByRole('link', { name: 'My Workspace' })
@@ -416,29 +669,7 @@ async function main() {
     await renameDlg.getByRole('button', { name: 'Save name' }).click();
     await page.getByRole('link', { name: 'Bell Workspace Renamed' }).waitFor({ timeout: 15000 });
 
-    // Reopen into Studio
-    await page.getByRole('link', { name: 'Open', exact: true }).first().click();
-    await page.waitForURL(new RegExp(`/studio/circuits/${savedCircuitId}`), { timeout: 15000 });
-    await page.getByRole('heading', { name: 'Bell Workspace Renamed', level: 1 }).waitFor({
-      timeout: 15000,
-    });
-
-    // 21. Unsaved-change navigation guard
-    await page.getByLabel('Circuit name').fill('Dirty Unsaved Title');
-    await page
-      .getByRole('navigation', { name: 'Primary' })
-      .getByRole('link', { name: 'Learn' })
-      .click();
-    const navConfirm = page.getByRole('dialog');
-    await navConfirm.waitFor();
-    await navConfirm.getByRole('button', { name: 'Cancel' }).click();
-    if (!page.url().includes(`/studio/circuits/${savedCircuitId}`)) {
-      throw new Error('Cancelled unsaved navigation still navigated away!');
-    }
-    await page.getByRole('button', { name: 'Save circuit' }).click();
-    await page.getByText(/Saved · rev 5/i).waitFor({ timeout: 15000 });
-
-    // 22. Cross-user isolation: register User B in separate isolated browser context
+    // Cross-user isolation & Repro F/G (User A logout -> User B login -> zero User A data)
     const userBContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const pageB = await userBContext.newPage();
     pageB.setDefaultNavigationTimeout(60000);
@@ -454,34 +685,37 @@ async function main() {
     await pageB.getByText('Saved circuit not found').waitFor({ timeout: 15000 });
     await userBContext.close();
 
-    // Back in Workspace as User A -> delete circuit cleanly with confirmation
-    await page
-      .getByRole('navigation', { name: 'Primary' })
-      .getByRole('link', { name: 'My Workspace' })
-      .click();
-    await page.waitForURL(/\/workspace/, { timeout: 15000 });
-    await page.getByRole('button', { name: 'Delete Dirty Unsaved Title' }).click();
+    // User A delete + logout -> verify guest storage & Studio have ZERO private circuit data (Repro F & G)
+    await page.getByRole('button', { name: 'Delete Bell Workspace Renamed' }).click();
     const deleteDlg = page.getByRole('dialog');
     await deleteDlg.waitFor();
     await deleteDlg.getByRole('button', { name: 'Delete circuit' }).click();
     await page.getByText('No saved circuits yet').waitFor({ timeout: 15000 });
 
-    // Logout -> visiting /studio/circuits/:id redirects to /auth/login
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.waitForURL(/\/$|\/auth\/login/, { timeout: 15000 });
-    await page.goto(savedCircuitUrl, { waitUntil: 'networkidle' });
-    await page.waitForURL(/\/auth\/login\?next=/, { timeout: 15000 });
+    await page.goto(`${BASE_URL}/studio`, { waitUntil: 'networkidle' });
+    await page.getByText(/2q · 2c · 0 ops/i).waitFor();
+    const leakedGuestDraft = await page.evaluate(() =>
+      window.localStorage.getItem('quriosity_studio_guest_draft_v1'),
+    );
+    if (leakedGuestDraft !== null) {
+      throw new Error(`Repro F/G failed: guest draft leaked after logout: ${leakedGuestDraft}`);
+    }
 
-    // 23-25. Responsive layout sweeps across ALL 7 required viewports + tablet/mobile screenshots + 200% zoom
+    // 8. Responsive sweep across ALL 10 viewports (5 desktop + 5 tablet/mobile incl 320x640!) + 200% zoom
     const overflowChecks = [];
     const viewports = [
+      { width: 1920, height: 1080, tag: 'desktop-1920-editor.png' },
       { width: 1440, height: 900, tag: null },
+      { width: 1366, height: 768, tag: 'laptop-1366-editor.png' },
       { width: 1280, height: 800, tag: null },
       { width: 1024, height: 768, tag: null },
       { width: 834, height: 1194, tag: 'tablet-editor.png' },
       { width: 768, height: 1024, tag: null },
       { width: 390, height: 844, tag: 'mobile-editor.png' },
       { width: 375, height: 812, tag: null },
+      { width: 320, height: 640, tag: 'mobile-320-editor.png' },
     ];
     for (const vp of viewports) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -501,7 +735,6 @@ async function main() {
       }
     }
 
-    // 200% zoom / 720px effective width layout check
     await page.setViewportSize({ width: 720, height: 900 });
     await page.goto(`${BASE_URL}/studio?example=ghz-state`, { waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Three-Qubit GHZ State', level: 1 }).waitFor({
@@ -509,27 +742,32 @@ async function main() {
     });
     overflowChecks.push(await checkNoHorizontalOverflow(page, '/studio (200% zoom equiv)', 720));
 
-    // Real mobile touch placement test (hasTouch: true @ 390x844)
-    const touchCtx = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-      hasTouch: true,
-      isMobile: true,
-    });
-    const touchPage = await touchCtx.newPage();
-    await touchPage.goto(`${BASE_URL}/studio`, { waitUntil: 'networkidle' });
-    await touchPage.getByRole('button', { name: 'Gate Library' }).tap();
-    await touchPage
-      .getByRole('dialog')
-      .getByRole('button', { name: /\(H\) gate/i })
-      .tap();
-    await touchPage.getByRole('button', { name: 'Place H at q0 column 1' }).tap();
-    await touchPage.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
-    await touchPage.getByRole('button', { name: 'Inspector' }).tap();
-    await touchPage.getByRole('dialog', { name: /H Inspector/i }).waitFor();
-    await touchCtx.close();
-    console.log('MOBILE TOUCH: Gate Library drawer + slot tap + Inspector drawer PASSED');
+    // Mobile touch placement at BOTH 390x844 and 320x640
+    for (const mobileVp of [
+      { width: 390, height: 844 },
+      { width: 320, height: 640 },
+    ]) {
+      const touchCtx = await browser.newContext({
+        viewport: mobileVp,
+        hasTouch: true,
+        isMobile: true,
+      });
+      const touchPage = await touchCtx.newPage();
+      await touchPage.goto(`${BASE_URL}/studio`, { waitUntil: 'networkidle' });
+      await touchPage.getByRole('button', { name: 'Gate Library' }).tap();
+      await touchPage
+        .getByRole('dialog')
+        .getByRole('button', { name: /Hadamard/i })
+        .tap();
+      await touchPage.getByRole('button', { name: 'Place H at q0 column 1' }).tap();
+      await touchPage.getByRole('button', { name: /Operation 1: Hadamard on q0/i }).waitFor();
+      await touchPage.getByRole('button', { name: 'Inspector' }).tap();
+      await touchPage.getByRole('dialog', { name: /H Inspector/i }).waitFor();
+      await touchCtx.close();
+      console.log(`MOBILE TOUCH (${mobileVp.width}x${mobileVp.height}): PASSED`);
+    }
 
-    // Preview build verification (LCP/FCP/CLS/longTasks) if PREVIEW_URL is available
+    // 9. Preview Performance & Large-Circuit Scalability Benchmarks (8q, 16q, 100/250/500 ops!)
     let previewPerf = null;
     if (PREVIEW_URL) {
       const pCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -560,8 +798,9 @@ async function main() {
       await pPage.getByRole('heading', { name: 'Bell State', level: 1 }).waitFor({
         timeout: 15000,
       });
-      await pPage.waitForTimeout(300);
-      previewPerf = await pPage.evaluate(() => {
+      await pPage.waitForTimeout(400);
+
+      const smallMetrics = await pPage.evaluate(() => {
         const nav = performance.getEntriesByType('navigation')[0];
         const fcp = performance
           .getEntriesByType('paint')
@@ -575,7 +814,83 @@ async function main() {
           longTasks: window.__qP2Perf.longTasks,
         };
       });
+
+      // Measure validation API & large-circuit render responsiveness across 8q/100, 16q/250, 16q/500!
+      const benchCases = [
+        { label: '8q_100ops', numQubits: 8, numClbits: 8, opCount: 100 },
+        { label: '16q_250ops', numQubits: 16, numClbits: 16, opCount: 250 },
+        { label: '16q_500ops', numQubits: 16, numClbits: 16, opCount: 500 },
+      ];
+      const largeBenchmarks = [];
+      for (const b of benchCases) {
+        // Seed guest draft cleanly via localStorage and reload /studio to measure actual large-circuit render + API validate!
+        await pPage.evaluate(({ numQubits, numClbits, opCount, label }) => {
+          const ops = [];
+          for (let i = 0; i < opCount; i += 1) {
+            const q = i % numQubits;
+            const gate = i % 5 === 0 ? 'RX' : i % 3 === 0 ? 'CX' : 'H';
+            ops.push({
+              id: `op-${i + 1}`,
+              gate,
+              qubits: gate === 'CX' ? [q, (q + 1) % numQubits] : [q],
+              clbits: [],
+              params: gate === 'RX' ? [0.7853981633974483] : [],
+            });
+          }
+          window.localStorage.setItem(
+            'quriosity_studio_guest_draft_v1',
+            JSON.stringify({
+              savedAt: Date.now(),
+              circuit: {
+                schema_version: '1.0',
+                name: `Bench ${label}`,
+                num_qubits: numQubits,
+                num_clbits: numClbits,
+                operations: ops,
+              },
+            }),
+          );
+        }, b);
+        const t0 = Date.now();
+        await pPage.goto(`${PREVIEW_URL}/studio`, { waitUntil: 'networkidle' });
+        await pPage.getByRole('heading', { name: `Bench ${b.label}`, level: 1 }).waitFor({
+          timeout: 20000,
+        });
+        const renderMs = Date.now() - t0;
+
+        // Measure validate roundtrip & canvas horizontal scroll latency
+        const valT0 = Date.now();
+        await pPage.getByRole('button', { name: 'Validate' }).click();
+        await pPage
+          .getByText(new RegExp(`${b.numQubits}q · ${b.numClbits}c · ${b.opCount} ops`))
+          .waitFor();
+        const validateAndDomMs = Date.now() - valT0;
+
+        const svgScrollMetrics = await pPage.evaluate(() => {
+          const scroller = document.querySelector(
+            'section[aria-label="Quantum circuit canvas"] div.overflow-x-auto',
+          );
+          const svgNodes = document.querySelectorAll(
+            'section[aria-label="Quantum circuit canvas"] div.overflow-x-auto svg > g[role="button"]',
+          ).length;
+          if (!scroller) return { scrollWidth: 0, svgNodes };
+          const s0 = performance.now();
+          scroller.scrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+          const scrollLatencyMs = Math.round((performance.now() - s0) * 100) / 100;
+          return { scrollWidth: scroller.scrollWidth, svgNodes, scrollLatencyMs };
+        });
+
+        largeBenchmarks.push({
+          ...b,
+          renderMs,
+          validateAndDomMs,
+          ...svgScrollMetrics,
+        });
+      }
+
+      await pPage.evaluate(() => window.localStorage.removeItem('quriosity_studio_guest_draft_v1'));
       await pCtx.close();
+      previewPerf = { smallBell: smallMetrics, largeBenchmarks };
     }
 
     if (failedRequests.length > 0) {

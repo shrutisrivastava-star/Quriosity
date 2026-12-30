@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatAngleRadians, parseRadianExpression } from '../features/studio/angleParser';
-import { buildCircuitGeometry } from '../features/studio/circuitGeometry';
+import {
+  formatAngleForInput,
+  formatAngleRadians,
+  parseRadianExpression,
+} from '../features/studio/angleParser';
+import { buildCircuitGeometry, hitTestQuantumSlot } from '../features/studio/circuitGeometry';
 import {
   GATE_BY_ID,
   GATE_REGISTRY,
@@ -245,5 +249,64 @@ describe('Phase 2 Canonical Circuit IR, Shared Fixtures, Validator & History Eng
     window.localStorage.setItem('quriosity_studio_guest_draft_v1', '{broken');
     expect(loadGuestStudioDraft()).toBeNull();
     expect(window.localStorage.getItem('quriosity_studio_guest_draft_v1')).toBeNull();
+  });
+
+  it('preserves high-precision float rotation inputs and separates parallel/crossed measurement lanes', () => {
+    expect(formatAngleForInput(Math.PI)).toBe('pi');
+    expect(formatAngleForInput(-Math.PI / 2)).toBe('-pi/2');
+    expect(formatAngleForInput(3.141592653590293)).toBe('3.141592653590293');
+    expect(formatAngleForInput(-0)).toBe('0');
+    expect(formatAngleRadians(3.141592653590293)).not.toBe('π');
+    expect(formatAngleRadians(1e-7)).toBe('1.00e-7');
+
+    // Crossed 3-qubit measurement map (q0->c2, q1->c0, q2->c1) at same logical column.
+    let crossed = createEmptyCircuit({ name: 'Crossed 3Q', num_qubits: 3, num_clbits: 3 });
+    crossed = addOperation(crossed, {
+      id: 'm1',
+      gate: 'MEASURE',
+      qubits: [0],
+      clbits: [2],
+      params: [],
+    });
+    crossed = addOperation(crossed, {
+      id: 'm2',
+      gate: 'MEASURE',
+      qubits: [1],
+      clbits: [0],
+      params: [],
+    });
+    crossed = addOperation(crossed, {
+      id: 'm3',
+      gate: 'MEASURE',
+      qubits: [2],
+      clbits: [1],
+      params: [],
+    });
+    expect(computeCircuitSummary(crossed).depth).toBe(1);
+
+    const geom = buildCircuitGeometry(crossed);
+    expect(geom.scheduled.every((s) => s.column === 0)).toBe(true);
+    const routeXs = geom.scheduled.map((s) => s.measureRouteX);
+    expect(new Set(routeXs).size).toBe(3);
+    expect(routeXs[0]).toBeLessThan(routeXs[1]);
+    expect(routeXs[1]).toBeLessThan(routeXs[2]);
+    // Hit testing matches widened measurement column and following column accurately.
+    const col0Hit = hitTestQuantumSlot(geom, geom.columnLeftsX[0] + 10, geom.quantumWireY[1]);
+    expect(col0Hit).toEqual({ qubit: 1, column: 0 });
+    const col1Hit = hitTestQuantumSlot(geom, geom.columnLeftsX[1] + 10, geom.quantumWireY[2]);
+    expect(col1Hit).toEqual({ qubit: 2, column: 1 });
+
+    // Single measurement with non-measurement sibling on lower qubit avoids crossing gate box.
+    let sibling = createEmptyCircuit({ name: 'Sibling Below', num_qubits: 2, num_clbits: 1 });
+    sibling = addOperation(sibling, {
+      id: 'm1',
+      gate: 'MEASURE',
+      qubits: [0],
+      clbits: [0],
+      params: [],
+    });
+    sibling = addOperation(sibling, { id: 'x1', gate: 'RX', qubits: [1], params: [0.5] });
+    const siblingGeom = buildCircuitGeometry(sibling);
+    expect(siblingGeom.scheduled[0].measureRouteX).toBeGreaterThan(siblingGeom.columnCentersX[0]);
   });
 });
