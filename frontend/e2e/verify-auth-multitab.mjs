@@ -24,6 +24,12 @@ async function snap(page, filename) {
 }
 
 async function runBrowserAxe(page, label, { includeColorContrast = true } = {}) {
+  await page.evaluate(async () => {
+    const finiteAnims = document
+      .getAnimations()
+      .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming?.().endTime)));
+    await Promise.allSettled(finiteAnims.map((a) => a.finished));
+  });
   const hasAxe = await page.evaluate(() => Boolean(window.axe));
   if (!hasAxe) {
     await page.addScriptTag({ path: AXE_SCRIPT_PATH });
