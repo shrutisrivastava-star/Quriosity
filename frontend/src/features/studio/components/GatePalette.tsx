@@ -37,46 +37,55 @@ function GateTile({
 }) {
   const arityHint =
     gate.id === 'MEASURE' ? '1q → c' : gate.num_qubits > 1 ? `${gate.num_qubits}q` : '1q';
+  const descId = `gate-tile-desc-${gate.id.toLowerCase()}`;
 
   return (
-    <button
-      type="button"
-      draggable
-      aria-pressed={selected}
-      aria-label={`Place ${gate.name} (${gate.id}) gate — ${arityHint}`}
-      title={`${gate.name}: ${gate.description} Drag onto the canvas or click to select for placement.`}
-      onClick={onSelect}
-      onDragStart={(e) => {
-        e.dataTransfer.setData('application/x-quriosity-gate', gate.id);
-        e.dataTransfer.setData('text/plain', gate.id);
-        e.dataTransfer.effectAllowed = 'copy';
-        onDragStart();
-      }}
-      onDragEnd={onDragEnd}
-      className={cn(
-        'group flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--q-radius-small)] border px-2.5 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--q-coral)]',
-        selected
-          ? 'border-[var(--q-coral)] bg-[var(--q-surface-interactive)] ring-1 ring-[var(--q-coral)]'
-          : 'border-[var(--q-border-subtle)] bg-[var(--q-surface-base)] hover:border-[var(--q-border-strong)] hover:bg-[var(--q-surface-interactive)]/60',
-      )}
-    >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <span
-          className={cn(
-            'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--q-radius-small)] border bg-[var(--q-surface-raised)] font-mono text-xs font-semibold',
-            ACCENT_RING[gate.accent],
-          )}
-        >
-          {gate.symbol}
+    <div className="relative">
+      <button
+        type="button"
+        draggable
+        aria-pressed={selected}
+        aria-describedby={descId}
+        title={`${gate.name} (${gate.id}): ${gate.description} Drag onto the canvas or click to select for placement.`}
+        onClick={onSelect}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/x-quriosity-gate', gate.id);
+          e.dataTransfer.setData('text/plain', gate.id);
+          e.dataTransfer.effectAllowed = 'copy';
+          onDragStart();
+        }}
+        onDragEnd={onDragEnd}
+        className={cn(
+          'group flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--q-radius-small)] border px-2.5 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--q-coral)]',
+          selected
+            ? 'border-[var(--q-coral)] bg-[var(--q-surface-interactive)] ring-1 ring-[var(--q-coral)]'
+            : 'border-[var(--q-border-subtle)] bg-[var(--q-surface-base)] hover:border-[var(--q-border-strong)] hover:bg-[var(--q-surface-interactive)]/60',
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className={cn(
+              'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--q-radius-small)] border bg-[var(--q-surface-raised)] font-mono text-xs font-semibold',
+              ACCENT_RING[gate.accent],
+            )}
+          >
+            {gate.symbol}
+          </span>
+          <span className="min-w-0">
+            <span className="block font-sans text-xs leading-snug font-medium text-[var(--q-text-primary)]">
+              {gate.name}
+            </span>
+            <span className="block font-mono text-[11px] text-[var(--q-text-secondary)]">
+              {arityHint}
+            </span>
+          </span>
         </span>
-        <div className="min-w-0">
-          <div className="truncate font-sans text-xs font-medium text-[var(--q-text-primary)]">
-            {gate.name}
-          </div>
-          <div className="font-mono text-[10px] text-[var(--q-text-tertiary)]">{arityHint}</div>
-        </div>
-      </div>
-    </button>
+      </button>
+      <span id={descId} className="sr-only">
+        Gate ID {gate.id}. {gate.description} Drag onto canvas or click to select for placement.
+      </span>
+    </div>
   );
 }
 
@@ -91,9 +100,9 @@ export function GatePalette({
     <aside
       aria-label="Quantum gate palette"
       className={cn(
-        'flex flex-col gap-4',
+        'flex flex-col gap-3',
         !embedded &&
-          'rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3.5',
+          'rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3.5 lg:max-h-[calc(100dvh-13.5rem)] lg:overflow-y-auto',
       )}
     >
       {!embedded && (
