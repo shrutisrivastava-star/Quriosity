@@ -219,14 +219,28 @@ export function parseRadianExpression(
   }
 }
 
-export function formatAngleRadians(theta: number): string {
+export function formatAngleForInput(theta: number): string {
+  const clean = theta === 0 ? 0 : theta;
   for (const preset of ANGLE_PRESETS) {
-    if (Math.abs(theta - preset.radians) <= 1e-10) {
+    if (clean === preset.radians) {
+      return preset.expr;
+    }
+  }
+  return String(clean);
+}
+
+export function formatAngleRadians(theta: number): string {
+  const clean = theta === 0 ? 0 : theta;
+  for (const preset of ANGLE_PRESETS) {
+    if (clean === preset.radians) {
       return preset.label;
     }
   }
-  if (Math.abs(theta) <= 1e-12) {
+  if (clean === 0) {
     return '0';
   }
-  return Number(theta.toFixed(4)).toString();
+  if (Math.abs(clean) < 1e-4) {
+    return clean.toExponential(2);
+  }
+  return Number(clean.toFixed(4)).toString();
 }

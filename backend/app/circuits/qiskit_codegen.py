@@ -27,10 +27,10 @@ _KNOWN_PI_FRACTIONS: tuple[tuple[float, str], ...] = (
 
 def _format_angle_expr(theta: float) -> tuple[str, bool]:
     """Return `(python_expr, uses_math)` preserving bit-accurate float64 equivalence."""
-    for exact_val, label in _KNOWN_PI_FRACTIONS:
-        if math.isclose(theta, exact_val, rel_tol=0.0, abs_tol=1e-12):
-            return label, True
     clean = 0.0 if theta == 0.0 else float(theta)
+    for exact_val, label in _KNOWN_PI_FRACTIONS:
+        if clean == exact_val:
+            return label, True
     return repr(clean), False
 
 

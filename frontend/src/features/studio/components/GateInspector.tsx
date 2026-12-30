@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
 import { Alert, Badge, Button, Input } from '../../../components/ui';
-import { ANGLE_PRESETS, formatAngleRadians, parseRadianExpression } from '../angleParser';
+import { ANGLE_PRESETS, formatAngleForInput, parseRadianExpression } from '../angleParser';
 import {
   GATE_BY_ID,
   type CanonicalCircuitIR,
@@ -39,14 +39,28 @@ export function GateInspector({
   const selectedOpId = selectedOp?.id ?? null;
   const selectedParamCount = selectedOp?.params.length ?? 0;
   const selectedParamValue = selectedOp?.params[0];
+  const lastCommittedRef = useRef<{ opId: string; radians: number } | null>(null);
+  const lastSyncedOpIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (selectedOpId && selectedParamCount === 1 && typeof selectedParamValue === 'number') {
-      setAngleText(formatAngleRadians(selectedParamValue).replace('−', '-'));
-      setAngleError(null);
-    } else {
+    if (!selectedOpId || selectedParamCount !== 1 || typeof selectedParamValue !== 'number') {
+      lastSyncedOpIdRef.current = null;
+      lastCommittedRef.current = null;
       setAngleText('');
       setAngleError(null);
+      return;
+    }
+    const isSameOp = lastSyncedOpIdRef.current === selectedOpId;
+    const isOwnCommit =
+      lastCommittedRef.current !== null &&
+      lastCommittedRef.current.opId === selectedOpId &&
+      Object.is(lastCommittedRef.current.radians, selectedParamValue);
+
+    if (!isSameOp || !isOwnCommit) {
+      setAngleText(formatAngleForInput(selectedParamValue));
+      setAngleError(null);
+      lastSyncedOpIdRef.current = selectedOpId;
+      lastCommittedRef.current = { opId: selectedOpId, radians: selectedParamValue };
     }
   }, [selectedOpId, selectedParamCount, selectedParamValue]);
 
@@ -54,7 +68,7 @@ export function GateInspector({
     return (
       <aside
         aria-label="Circuit inspector"
-        className="flex flex-col gap-4 rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3.5"
+        className="flex flex-col gap-4 rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3.5 lg:max-h-[calc(100dvh-13.5rem)] lg:overflow-y-auto"
       >
         <div className="border-b border-[var(--q-border-subtle)] pb-2.5">
           <h2 className="m-0 font-display text-sm font-medium text-[var(--q-text-primary)]">
@@ -140,7 +154,7 @@ export function GateInspector({
     onUpdateOperation(selectedOp.id, { qubits: nextQubits });
   }
 
-  function handleAngleCommit(rawText: string) {
+  function handleAngleCommit(rawText: string, options?: { syncInput?: boolean }) {
     if (!selectedOp) return;
     setAngleText(rawText);
     const parsed = parseRadianExpression(rawText);
@@ -149,6 +163,10 @@ export function GateInspector({
       return;
     }
     setAngleError(null);
+    lastCommittedRef.current = { opId: selectedOp.id, radians: parsed.radians };
+    if (options?.syncInput) {
+      setAngleText(rawText);
+    }
     onUpdateOperation(selectedOp.id, { params: [parsed.radians] });
   }
 
@@ -168,7 +186,7 @@ export function GateInspector({
   return (
     <aside
       aria-label="Selected operation inspector"
-      className="flex flex-col gap-4 rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3.5"
+      className="flex flex-col gap-4 rounded-[var(--q-radius-panel)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-raised)] p-3.5 lg:max-h-[calc(100dvh-13.5rem)] lg:overflow-y-auto"
     >
       <div className="flex items-start justify-between gap-2 border-b border-[var(--q-border-subtle)] pb-2.5">
         <div>
@@ -272,8 +290,8 @@ export function GateInspector({
                 {angleError}
               </p>
             ) : (
-              <p className="m-0 font-mono text-[11px] text-[var(--q-text-tertiary)]">
-                Interpreted: {(selectedOp.params[0] ?? 0).toFixed(6)} rad
+              <p className="m-0 font-mono text-[11px] text-[var(--q-text-secondary)]">
+                Interpreted: {selectedOp.params[0] ?? 0} rad
               </p>
             )}
             <div className="flex flex-wrap gap-1.5 pt-1">
@@ -281,7 +299,7 @@ export function GateInspector({
                 <button
                   key={preset.expr}
                   type="button"
-                  onClick={() => handleAngleCommit(preset.expr)}
+                  onClick={() => handleAngleCommit(preset.expr, { syncInput: true })}
                   className="cursor-pointer rounded-[var(--q-radius-small)] border border-[var(--q-border-subtle)] bg-[var(--q-surface-base)] px-2 py-1 font-mono text-[11px] text-[var(--q-text-secondary)] hover:border-[var(--q-coral)] hover:text-[var(--q-text-primary)]"
                 >
                   {preset.label}

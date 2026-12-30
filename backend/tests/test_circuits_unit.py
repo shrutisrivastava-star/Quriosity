@@ -257,3 +257,64 @@ def test_public_validate_and_codegen_endpoints_use_standard_envelope() -> None:
         r_code_bad = client.post("/api/v1/circuits/to-qiskit", json={"circuit": bad})
         assert r_code_bad.status_code == 422
         assert r_code_bad.json()["error"]["code"] == "CIRCUIT_VALIDATION_FAILED"
+
+
+def test_qiskit_codegen_preserves_exact_float_precision_and_pi_identities() -> None:
+    """Symbolic pi shortcuts apply strictly for exact float64 equality; other floats round-trip."""
+    exact_near_boundary = [
+        ("exact_pi", math.pi, "math.pi"),
+        ("pi_plus_small_delta", 3.141592653590293, None),
+        ("pi_plus_1e_14", math.pi + 1e-14, None),
+        ("pi_minus_1e_14", math.pi - 1e-14, None),
+        ("exact_half_pi", math.pi / 2, "math.pi / 2"),
+        ("half_pi_perturbed", math.pi / 2 + 1e-13, None),
+        ("neg_decimal", -0.125, None),
+        ("tiny_nonzero", 1e-12, None),
+        ("tiny_neg", -1e-15, None),
+        ("signed_neg_zero", -0.0, None),
+    ]
+
+    ops = [
+        {
+            "id": f"rz_{idx}",
+            "gate": "RZ",
+            "qubits": [0],
+            "params": [val],
+        }
+        for idx, (_, val, _) in enumerate(exact_near_boundary)
+    ]
+    payload = {
+        "schema_version": "1.0",
+        "name": "Rotation Precision Check",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": ops,
+    }
+    res, model = validate_circuit_payload(payload)
+    assert res.valid is True and model is not None
+    serialized_dict = serialize_canonical_circuit(model)
+    assert serialized_dict["operations"][-1]["params"][0] == 0.0
+    assert not math.copysign(1.0, serialized_dict["operations"][-1]["params"][0]) < 0
+
+    code = generate_qiskit_code(model)
+    _, parsed_ops = _extract_qiskit_calls(code)
+    assert len(parsed_ops) == len(exact_near_boundary)
+
+    ns = {"math": math}
+    for (label, expected_val, expected_expr), (method, args) in zip(
+        exact_near_boundary, parsed_ops, strict=True
+    ):
+        assert method == "rz"
+        expr_or_num = args[0]
+        if expected_expr is not None:
+            assert expr_or_num == expected_expr, label
+            evaluated = eval(str(expr_or_num), {"__builtins__": {}}, ns)  # noqa: S307
+        else:
+            assert not (isinstance(expr_or_num, str) and "math.pi" in expr_or_num), label
+            evaluated = (
+                float(expr_or_num)
+                if isinstance(expr_or_num, (int, float))
+                else eval(str(expr_or_num), {"__builtins__": {}}, ns)
+            )  # noqa: S307
+        target = 0.0 if expected_val == 0.0 else float(expected_val)
+        assert evaluated == target, f"{label}: {evaluated!r} != {target!r}"
