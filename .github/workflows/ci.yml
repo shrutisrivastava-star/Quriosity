@@ -123,7 +123,37 @@ jobs:
       - name: Build isolated runner Docker image and verify --network=none execution
         run: |
           docker build --target runner -t quriosity-worker-runner:latest -f worker/Dockerfile .
-          python -c "import asyncio, json; from worker.sandbox import run_in_sandbox; res = asyncio.run(run_in_sandbox({'job_id': 'ci-docker-bell', 'execution_mode': 'shot_based', 'shots': 256, 'seed': 42, 'circuit': {'schema_version': '1.0', 'name': 'CI Bell', 'num_qubits': 2, 'num_clbits': 2, 'operations': [{'id': 'op-1', 'gate': 'H', 'qubits': [0], 'clbits': [], 'params': []}, {'id': 'op-2', 'gate': 'CX', 'qubits': [0, 1], 'clbits': [], 'params': []}, {'id': 'op-3', 'gate': 'MEASURE', 'qubits': [0], 'clbits': [0], 'params': []}, {'id': 'op-4', 'gate': 'MEASURE', 'qubits': [1], 'clbits': [1], 'params': []}]}}, backend='docker', docker_image='quriosity-worker-runner:latest', wall_time_seconds=15.0, memory_mb=512, max_result_bytes=524288)); assert res.status == 'succeeded' and set(res.result['counts'].keys()) <= {'00', '11'} and sum(res.result['counts'].values()) == 256, res"
+          python - <<'PY'
+          import asyncio
+          from worker.sandbox import run_in_sandbox
+
+          def ghz(n):
+              ops = [{'id': 'op-1', 'gate': 'H', 'qubits': [0], 'clbits': [], 'params': []}] + [
+                  {'id': f'op-{i+2}', 'gate': 'CX', 'qubits': [i, i+1], 'clbits': [], 'params': []}
+                  for i in range(n - 1)
+              ]
+              return {'schema_version': '1.0', 'name': f'CI-GHZ-{n}q', 'num_qubits': n, 'num_clbits': 0, 'operations': ops}
+
+          bell = {
+              'schema_version': '1.0',
+              'name': 'CI Bell',
+              'num_qubits': 2,
+              'num_clbits': 2,
+              'operations': [
+                  {'id': 'op-1', 'gate': 'H', 'qubits': [0], 'clbits': [], 'params': []},
+                  {'id': 'op-2', 'gate': 'CX', 'qubits': [0, 1], 'clbits': [], 'params': []},
+                  {'id': 'op-3', 'gate': 'MEASURE', 'qubits': [0], 'clbits': [0], 'params': []},
+                  {'id': 'op-4', 'gate': 'MEASURE', 'qubits': [1], 'clbits': [1], 'params': []},
+              ],
+          }
+          r_bell = asyncio.run(run_in_sandbox({'job_id': 'ci-docker-bell', 'execution_mode': 'shot_based', 'shots': 256, 'seed': 42, 'circuit': bell}, backend='docker', docker_image='quriosity-worker-runner:latest', wall_time_seconds=15.0, memory_mb=512, max_result_bytes=524288))
+          assert r_bell.status == 'succeeded' and set(r_bell.result['counts'].keys()) <= {'00', '11'} and sum(r_bell.result['counts'].values()) == 256, r_bell
+          r_10 = asyncio.run(run_in_sandbox({'job_id': 'ci-docker-10q', 'execution_mode': 'statevector', 'circuit': ghz(10)}, backend='docker', docker_image='quriosity-worker-runner:latest', wall_time_seconds=15.0, memory_mb=512, max_result_bytes=524288))
+          assert r_10.status == 'succeeded' and len(r_10.result['amplitudes']) == 1024, r_10
+          r_12 = asyncio.run(run_in_sandbox({'job_id': 'ci-docker-12q', 'execution_mode': 'statevector', 'circuit': ghz(12)}, backend='docker', docker_image='quriosity-worker-runner:latest', wall_time_seconds=15.0, memory_mb=512, max_result_bytes=524288))
+          assert r_12.status == 'succeeded' and len(r_12.result['amplitudes']) == 4096, r_12
+          print('Docker 2q Bell + 10q GHZ + 12q GHZ sandbox verified cleanly.')
+          PY
 
   postgres-integration:
     name: Ephemeral PostgreSQL Migrations & Auth Integration
