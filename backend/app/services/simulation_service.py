@@ -22,7 +22,7 @@ from app.circuits.qiskit_subset import (
 from app.circuits.validator import validate_circuit_payload
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.db.models import SavedArtifact, SimulationRun, WorkerHeartbeat
+from app.db.models import SavedArtifact, SimulationRun, User, WorkerHeartbeat
 from app.schemas.simulation import (
     CodeLabExampleItem,
     CodeLabExamplesData,
@@ -85,6 +85,35 @@ def compute_circuit_fingerprint(circuit: dict[str, Any]) -> str:
     """Compute canonical SHA-256 fingerprint for stale-result detection across edits."""
     canonical = json.dumps(circuit, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _matches_idempotent_submission(
+    existing: SimulationRun,
+    *,
+    input_type: str,
+    execution_mode: str,
+    shots: int | None,
+    seed: int | None,
+    pre_measurement_statevector: bool,
+    source_artifact_id: UUID | None,
+    source_artifact_revision: int | None,
+    circuit_fingerprint: str,
+    source_text: str | None,
+) -> bool:
+    """Return True iff the persisted run matches all material inputs of the request."""
+    cfg = existing.config or {}
+    snap = existing.input_snapshot or {}
+    return (
+        existing.input_type == input_type
+        and existing.simulation_mode == execution_mode
+        and existing.requested_shots == shots
+        and cfg.get("seed") == seed
+        and bool(cfg.get("pre_measurement_statevector", False)) == bool(pre_measurement_statevector)
+        and existing.source_artifact_id == source_artifact_id
+        and existing.source_artifact_revision == source_artifact_revision
+        and existing.circuit_fingerprint == circuit_fingerprint
+        and snap.get("source") == source_text
+    )
 
 
 def _parse_run_uuid(raw_id: str) -> UUID:
@@ -167,29 +196,10 @@ async def submit_simulation_run(
     settings: Settings,
     now_monotonic: float,
 ) -> tuple[SimulationRunDetail, bool]:
-    """Validate input, enforce worker/quota/ownership bounds, and enqueue a persistent run.
+    """Validate input, serialize per-user admission via PostgreSQL row lock, and enqueue a run.
 
     Returns `(detail, created_new)` where `created_new=False` indicates an idempotent replay.
     """
-    if body.idempotency_key:
-        existing_idem = (
-            await session.execute(
-                select(SimulationRun).where(
-                    SimulationRun.owner_id == owner_id,
-                    SimulationRun.idempotency_key == body.idempotency_key,
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_idem is not None:
-            return _to_detail(existing_idem), False
-
-    simulation_rate_limiter.check_and_record(
-        owner_id,
-        max_requests=settings.simulation_rate_limit_max_requests,
-        window_seconds=settings.simulation_rate_limit_window_seconds,
-        now_monotonic=now_monotonic,
-    )
-
     if body.source_artifact_id is not None:
         owned_art = (
             await session.execute(
@@ -206,7 +216,7 @@ async def submit_simulation_run(
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-    # Validate & normalize input snapshot strictly before queueing.
+    # Validate & normalize input snapshot strictly before acquiring admission locks.
     if body.input_type == "circuit_ir":
         validation, canonical = validate_circuit_payload(
             body.circuit,
@@ -287,61 +297,24 @@ async def submit_simulation_run(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
 
-    await ensure_worker_available(session, settings)
+    circuit_fingerprint = compute_circuit_fingerprint(normalized_circuit)
 
-    active_count = int(
-        (
-            await session.execute(
-                select(func.count(SimulationRun.id)).where(
-                    SimulationRun.owner_id == owner_id,
-                    SimulationRun.status.in_(["queued", "running"]),
-                )
-            )
-        ).scalar_one()
-    )
-    if active_count >= settings.simulation_user_max_active:
-        raise AppError(
-            code="SIMULATION_QUEUE_QUOTA_EXCEEDED",
-            message=(
-                f"Maximum {settings.simulation_user_max_active} concurrent/queued simulation jobs "
-                "per user reached. Wait for an active run to complete or cancel one."
-            ),
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        )
-
-    now = datetime.now(UTC)
-    run = SimulationRun(
-        owner_id=owner_id,
-        source_artifact_id=body.source_artifact_id,
-        source_artifact_revision=body.source_artifact_revision,
-        input_type=body.input_type,
-        input_snapshot=snapshot,
-        circuit_fingerprint=compute_circuit_fingerprint(normalized_circuit),
-        circuit_schema_version="1.0",
-        simulation_mode=body.execution_mode,
-        simulator_name="qiskit_aer",
-        config={
-            "shots": shots_for_mode,
-            "seed": body.seed,
-            "pre_measurement_statevector": body.pre_measurement_statevector,
-            "statevector_max_qubits": settings.simulation_statevector_max_qubits,
-            "max_result_bytes": settings.simulation_max_result_bytes,
-        },
-        requested_shots=shots_for_mode,
-        status="queued",
-        attempt_count=0,
-        max_attempts=settings.worker_max_attempts,
-        created_at=now,
-        retention_expires_at=now + timedelta(days=settings.simulation_retention_days),
-        idempotency_key=body.idempotency_key,
-    )
-    session.add(run)
+    # Acquire per-user row lock in PostgreSQL so concurrent submissions for the same user
+    # serialize cleanly (without blocking unrelated users) across multiple API processes.
     try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
+        locked_user_id = (
+            await session.execute(select(User.id).where(User.id == owner_id).with_for_update())
+        ).scalar_one_or_none()
+        if locked_user_id is None:
+            await session.rollback()
+            raise AppError(
+                code="AUTH_USER_NOT_FOUND",
+                message="User account was not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
         if body.idempotency_key:
-            replay = (
+            existing_idem = (
                 await session.execute(
                     select(SimulationRun).where(
                         SimulationRun.owner_id == owner_id,
@@ -349,11 +322,136 @@ async def submit_simulation_run(
                     )
                 )
             ).scalar_one_or_none()
-            if replay is not None:
-                return _to_detail(replay), False
+            if existing_idem is not None:
+                matches = _matches_idempotent_submission(
+                    existing_idem,
+                    input_type=body.input_type,
+                    execution_mode=body.execution_mode,
+                    shots=shots_for_mode,
+                    seed=body.seed,
+                    pre_measurement_statevector=body.pre_measurement_statevector,
+                    source_artifact_id=body.source_artifact_id,
+                    source_artifact_revision=body.source_artifact_revision,
+                    circuit_fingerprint=circuit_fingerprint,
+                    source_text=snapshot.get("source"),
+                )
+                detail = _to_detail(existing_idem) if matches else None
+                await session.rollback()
+                if detail is None:
+                    raise AppError(
+                        code="IDEMPOTENCY_KEY_CONFLICT",
+                        message=(
+                            "The supplied idempotency key has already been used for a "
+                            "different simulation payload."
+                        ),
+                        status_code=status.HTTP_409_CONFLICT,
+                    )
+                return detail, False
+
+        await ensure_worker_available(session, settings)
+
+        simulation_rate_limiter.check_and_record(
+            owner_id,
+            max_requests=settings.simulation_rate_limit_max_requests,
+            window_seconds=settings.simulation_rate_limit_window_seconds,
+            now_monotonic=now_monotonic,
+        )
+
+        active_count = int(
+            (
+                await session.execute(
+                    select(func.count(SimulationRun.id)).where(
+                        SimulationRun.owner_id == owner_id,
+                        SimulationRun.status.in_(["queued", "running"]),
+                    )
+                )
+            ).scalar_one()
+        )
+        if active_count >= settings.simulation_user_max_active:
+            await session.rollback()
+            raise AppError(
+                code="SIMULATION_QUEUE_QUOTA_EXCEEDED",
+                message=(
+                    f"Maximum {settings.simulation_user_max_active} concurrent/queued "
+                    "simulation jobs per user reached. Wait for an active run to complete "
+                    "or cancel one."
+                ),
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        now = datetime.now(UTC)
+        run = SimulationRun(
+            owner_id=owner_id,
+            source_artifact_id=body.source_artifact_id,
+            source_artifact_revision=body.source_artifact_revision,
+            input_type=body.input_type,
+            input_snapshot=snapshot,
+            circuit_fingerprint=circuit_fingerprint,
+            circuit_schema_version="1.0",
+            simulation_mode=body.execution_mode,
+            simulator_name="qiskit_aer",
+            config={
+                "shots": shots_for_mode,
+                "seed": body.seed,
+                "pre_measurement_statevector": body.pre_measurement_statevector,
+                "statevector_max_qubits": settings.simulation_statevector_max_qubits,
+                "max_result_bytes": settings.simulation_max_result_bytes,
+            },
+            requested_shots=shots_for_mode,
+            status="queued",
+            attempt_count=0,
+            max_attempts=settings.worker_max_attempts,
+            created_at=now,
+            retention_expires_at=now + timedelta(days=settings.simulation_retention_days),
+            idempotency_key=body.idempotency_key,
+        )
+        session.add(run)
+        try:
+            await session.commit()
+            await session.rollback()
+        except IntegrityError as exc:
+            await session.rollback()
+            if body.idempotency_key:
+                replay = (
+                    await session.execute(
+                        select(SimulationRun).where(
+                            SimulationRun.owner_id == owner_id,
+                            SimulationRun.idempotency_key == body.idempotency_key,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if replay is not None:
+                    matches = _matches_idempotent_submission(
+                        replay,
+                        input_type=body.input_type,
+                        execution_mode=body.execution_mode,
+                        shots=shots_for_mode,
+                        seed=body.seed,
+                        pre_measurement_statevector=body.pre_measurement_statevector,
+                        source_artifact_id=body.source_artifact_id,
+                        source_artifact_revision=body.source_artifact_revision,
+                        circuit_fingerprint=circuit_fingerprint,
+                        source_text=snapshot.get("source"),
+                    )
+                    if not matches:
+                        raise AppError(
+                            code="IDEMPOTENCY_KEY_CONFLICT",
+                            message=(
+                                "The supplied idempotency key has already been used for a "
+                                "different simulation payload."
+                            ),
+                            status_code=status.HTTP_409_CONFLICT,
+                        ) from exc
+                    return _to_detail(replay), False
+            raise
+        await session.refresh(run)
+        return _to_detail(run), True
+    except AppError:
+        await session.rollback()
         raise
-    await session.refresh(run)
-    return _to_detail(run), True
+    except Exception:
+        await session.rollback()
+        raise
 
 
 async def get_owner_simulation_run(
