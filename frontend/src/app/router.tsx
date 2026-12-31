@@ -32,6 +32,11 @@ const StudioPage = lazy(() =>
     default: m.StudioPage,
   })),
 );
+const CodeLabPage = lazy(() =>
+  import('../features/code-lab/CodeLabPage').then((m) => ({
+    default: m.CodeLabPage,
+  })),
+);
 
 const DevDesignReferencePage = import.meta.env.DEV
   ? lazy(() => import('../features/design-reference/DesignReferencePage'))
@@ -114,8 +119,20 @@ export function renderAppRouteElements({
       <Route
         path="/code-lab"
         element={
-          <AppShell width="reading">
-            <FeatureEntryPage {...PUBLIC_FEATURE_ENTRIES['code-lab']} />
+          <AppShell width="wide" compact>
+            <Suspense fallback={<LoadingState label="Loading Code Lab…" />}>
+              <CodeLabPage />
+            </Suspense>
+          </AppShell>
+        }
+      />
+      <Route
+        path="/code-lab/experiments/:experimentId"
+        element={
+          <AppShell width="wide" compact>
+            <Suspense fallback={<LoadingState label="Loading Code Lab experiment…" />}>
+              <CodeLabPage />
+            </Suspense>
           </AppShell>
         }
       />

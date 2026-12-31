@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Code2, Cpu, GraduationCap, LogOut, Pencil, Trash2 } from 'lucide-react';
+import {
+  ArrowRight,
+  Code2,
+  Cpu,
+  FlaskConical,
+  GraduationCap,
+  LogOut,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Stack } from '../../components/layout';
 import {
@@ -14,6 +23,7 @@ import {
   TextLink,
   useToast,
 } from '../../components/ui';
+import { defaultSimulationApi, type SimulationRunSummary } from '../../lib/api/simulation';
 import { defaultStudioApi, type SavedArtifactSummary } from '../../lib/api/studio';
 import { useAuth } from '../../lib/auth/useAuth';
 import { useProgress } from '../../lib/learning/useProgress';
@@ -59,6 +69,13 @@ export function WorkspacePage() {
   const [circuitsLoading, setCircuitsLoading] = useState(true);
   const [circuitsError, setCircuitsError] = useState<string | null>(null);
 
+  const [codeExperiments, setCodeExperiments] = useState<SavedArtifactSummary[]>([]);
+  const [codeLoading, setCodeLoading] = useState(true);
+  const [codeError, setCodeError] = useState<string | null>(null);
+
+  const [recentRuns, setRecentRuns] = useState<SimulationRunSummary[]>([]);
+  const [runsLoading, setRunsLoading] = useState(true);
+
   const [renameTarget, setRenameTarget] = useState<SavedArtifactSummary | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [renameBusy, setRenameBusy] = useState(false);
@@ -69,50 +86,94 @@ export function WorkspacePage() {
 
   const activeUserIdRef = useRef<string | null>(user?.id ?? null);
 
-  const loadCircuits = useCallback(
+  const loadWorkspaceData = useCallback(
     async (signal?: AbortSignal) => {
       if (!isAuthenticated || !user) {
         setCircuits([]);
+        setCodeExperiments([]);
+        setRecentRuns([]);
         setCircuitsLoading(false);
+        setCodeLoading(false);
+        setRunsLoading(false);
         return;
       }
       const expectedUserId = user.id;
       setCircuitsLoading(true);
+      setCodeLoading(true);
+      setRunsLoading(true);
       setCircuitsError(null);
-      try {
-        const res = await withAccessToken((token) =>
-          defaultStudioApi.listMyCircuits(token, { limit: 50, offset: 0 }, signal),
-        );
-        if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
-        setCircuits(res.items);
-      } catch (err) {
-        if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
-        setCircuitsError(err instanceof Error ? err.message : 'Unable to load saved circuits.');
-      } finally {
-        if (!signal?.aborted) {
-          setCircuitsLoading(false);
-        }
-      }
+      setCodeError(null);
+
+      await Promise.all([
+        (async () => {
+          try {
+            const res = await withAccessToken((token) =>
+              defaultStudioApi.listMyCircuits(token, { limit: 50, offset: 0 }, signal),
+            );
+            if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
+            setCircuits(res.items.filter((item) => item.kind === 'circuit'));
+          } catch (err) {
+            if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
+            setCircuitsError(err instanceof Error ? err.message : 'Unable to load saved circuits.');
+          } finally {
+            if (!signal?.aborted) setCircuitsLoading(false);
+          }
+        })(),
+        (async () => {
+          try {
+            const res = await withAccessToken((token) =>
+              defaultStudioApi.listMyCodeExperiments(token, { limit: 50, offset: 0 }, signal),
+            );
+            if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
+            setCodeExperiments(res.items.filter((item) => item.kind === 'code'));
+          } catch (err) {
+            if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
+            setCodeError(
+              err instanceof Error ? err.message : 'Unable to load saved code experiments.',
+            );
+          } finally {
+            if (!signal?.aborted) setCodeLoading(false);
+          }
+        })(),
+        (async () => {
+          try {
+            const res = await withAccessToken((token) =>
+              defaultSimulationApi.listSimulationRuns(token, { limit: 10, offset: 0 }, signal),
+            );
+            if (signal?.aborted || activeUserIdRef.current !== expectedUserId) return;
+            setRecentRuns(res.items);
+          } catch {
+            // Keep non-blocking when older test stubs mock only /me/artifacts.
+          } finally {
+            if (!signal?.aborted) setRunsLoading(false);
+          }
+        })(),
+      ]);
     },
     [isAuthenticated, user, withAccessToken],
   );
 
-  // Immediately invalidate cached private circuits when authenticated user changes.
+  // Immediately invalidate cached private workspace artifacts & runs when user changes.
   useEffect(() => {
     const nextUid = isAuthenticated && user ? user.id : null;
     if (activeUserIdRef.current !== nextUid) {
       activeUserIdRef.current = nextUid;
       setCircuits([]);
+      setCodeExperiments([]);
+      setRecentRuns([]);
       setCircuitsError(null);
+      setCodeError(null);
     }
     if (!nextUid) {
       setCircuitsLoading(false);
+      setCodeLoading(false);
+      setRunsLoading(false);
       return;
     }
     const controller = new AbortController();
-    void loadCircuits(controller.signal);
+    void loadWorkspaceData(controller.signal);
     return () => controller.abort();
-  }, [isAuthenticated, user, loadCircuits]);
+  }, [isAuthenticated, user, loadWorkspaceData]);
 
   if (!user) {
     return null;
@@ -123,6 +184,8 @@ export function WorkspacePage() {
     try {
       await logout();
       setCircuits([]);
+      setCodeExperiments([]);
+      setRecentRuns([]);
       pushToast({
         title: 'Signed out',
         description: 'Your active session has been closed across tabs.',
@@ -131,6 +194,8 @@ export function WorkspacePage() {
       navigate('/auth/login', { replace: true });
     } catch {
       setCircuits([]);
+      setCodeExperiments([]);
+      setRecentRuns([]);
       pushToast({
         title: 'Signed out locally',
         description:
@@ -159,10 +224,14 @@ export function WorkspacePage() {
           name: trimmed,
         }),
       );
-      setCircuits((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      if (renameTarget.kind === 'code') {
+        setCodeExperiments((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      } else {
+        setCircuits((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      }
       setRenameTarget(null);
       pushToast({
-        title: 'Circuit renamed',
+        title: renameTarget.kind === 'code' ? 'Experiment renamed' : 'Circuit renamed',
         description: `Renamed to "${updated.name}".`,
         tone: 'success',
       });
@@ -180,9 +249,13 @@ export function WorkspacePage() {
       await withAccessToken((token) =>
         defaultStudioApi.deleteCircuitArtifact(token, deleteTarget.id),
       );
-      setCircuits((prev) => prev.filter((item) => item.id !== deleteTarget.id));
+      if (deleteTarget.kind === 'code') {
+        setCodeExperiments((prev) => prev.filter((item) => item.id !== deleteTarget.id));
+      } else {
+        setCircuits((prev) => prev.filter((item) => item.id !== deleteTarget.id));
+      }
       pushToast({
-        title: 'Circuit deleted',
+        title: deleteTarget.kind === 'code' ? 'Experiment deleted' : 'Circuit deleted',
         description: `"${deleteTarget.name}" has been removed.`,
         tone: 'info',
       });
@@ -284,7 +357,11 @@ export function WorkspacePage() {
                   {circuitsError}
                 </p>
                 <div>
-                  <Button variant="secondary" size="compact" onClick={() => void loadCircuits()}>
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    onClick={() => void loadWorkspaceData()}
+                  >
                     Retry
                   </Button>
                 </div>
@@ -366,17 +443,113 @@ export function WorkspacePage() {
               </Surface>
             )}
 
-            <EmptyState
-              icon={<Code2 aria-hidden="true" className="h-5 w-5" />}
-              title="No saved code experiments yet"
-              description="Saved Python and Qiskit programs from Code Lab will appear here once isolated simulation runs open."
-              action={
-                <TextLink to="/code-lab">
-                  Open Code Lab
-                  <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-                </TextLink>
-              }
-            />
+            {/* Saved Code Lab Experiments */}
+            {codeLoading ? (
+              <Surface tone="raised" padded="standard" className="flex flex-col gap-3">
+                <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-sea-green)] uppercase">
+                  <Code2 aria-hidden="true" className="h-4 w-4" />
+                  <span>Saved Code Experiments</span>
+                </div>
+                <p className="m-0 text-[length:var(--q-text-body-sm)] text-[var(--q-text-secondary)]">
+                  Loading saved code experiments…
+                </p>
+              </Surface>
+            ) : codeError ? (
+              <Surface tone="raised" padded="standard" className="flex flex-col gap-3">
+                <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-sea-green)] uppercase">
+                  <Code2 aria-hidden="true" className="h-4 w-4" />
+                  <span>Saved Code Experiments</span>
+                </div>
+                <p className="m-0 text-[length:var(--q-text-body-sm)] text-[var(--q-status-danger)]">
+                  {codeError}
+                </p>
+                <div>
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    onClick={() => void loadWorkspaceData()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </Surface>
+            ) : codeExperiments.length === 0 ? (
+              <EmptyState
+                icon={<Code2 aria-hidden="true" className="h-5 w-5" />}
+                title="No saved code experiments yet"
+                description="Save Python Qiskit-subset programs in Code Lab to reopen, simulate, rename, or update them here."
+                action={
+                  <TextLink to="/code-lab">
+                    Open Code Lab
+                    <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  </TextLink>
+                }
+              />
+            ) : (
+              <Surface tone="raised" padded="standard" className="flex flex-col gap-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-sea-green)] uppercase">
+                    <Code2 aria-hidden="true" className="h-4 w-4" />
+                    <span>Saved Code ({codeExperiments.length})</span>
+                  </div>
+                  <TextLink to="/code-lab" subtle className="font-mono text-xs">
+                    New →
+                  </TextLink>
+                </div>
+
+                <ul className="m-0 list-none divide-y divide-[var(--q-border-subtle)] p-0">
+                  {codeExperiments.map((exp) => (
+                    <li key={exp.id} className="space-y-2 py-2.5 first:pt-0 last:pb-0">
+                      <div className="min-w-0">
+                        <TextLink
+                          to={`/code-lab/experiments/${exp.id}`}
+                          className="block truncate font-sans text-sm font-medium text-[var(--q-text-primary)]"
+                        >
+                          {exp.name}
+                        </TextLink>
+                        <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--q-text-tertiary)]">
+                          {exp.summary
+                            ? `${exp.summary.num_qubits}q · ${exp.summary.gate_count} gates · rev ${exp.revision}`
+                            : `Subset v${exp.schema_version} · rev ${exp.revision}`}{' '}
+                          · {formatUpdatedAt(exp.updated_at)}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <TextLink
+                          to={`/code-lab/experiments/${exp.id}`}
+                          className="font-mono text-xs"
+                        >
+                          Open
+                        </TextLink>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenameTarget(exp);
+                            setRenameValue(exp.name);
+                            setRenameError(null);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs text-[var(--q-text-secondary)] hover:bg-[var(--q-surface-interactive)] hover:text-[var(--q-text-primary)]"
+                          aria-label={`Rename ${exp.name}`}
+                        >
+                          <Pencil aria-hidden="true" className="h-3 w-3" />
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(exp)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs text-[var(--q-status-danger)] hover:bg-[var(--q-status-danger-bg)]"
+                          aria-label={`Delete ${exp.name}`}
+                        >
+                          <Trash2 aria-hidden="true" className="h-3 w-3" />
+                          Delete
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Surface>
+            )}
 
             <Surface tone="raised" padded="standard" className="flex flex-col gap-4">
               <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-sea-green)] uppercase">
@@ -441,6 +614,53 @@ export function WorkspacePage() {
               )}
             </Surface>
           </div>
+
+          {!runsLoading && recentRuns.length > 0 && (
+            <Surface tone="raised" padded="standard" className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-sea-green)] uppercase">
+                  <FlaskConical aria-hidden="true" className="h-4 w-4" />
+                  <span>Recent Simulation Runs ({recentRuns.length})</span>
+                </div>
+                <TextLink to="/code-lab" subtle className="font-mono text-xs">
+                  Code Lab →
+                </TextLink>
+              </div>
+              <ul className="m-0 list-none divide-y divide-[var(--q-border-subtle)] p-0">
+                {recentRuns.slice(0, 6).map((run) => (
+                  <li
+                    key={run.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        tone={
+                          run.status === 'succeeded'
+                            ? 'success'
+                            : run.status === 'failed'
+                              ? 'danger'
+                              : run.status === 'timed_out'
+                                ? 'warning'
+                                : 'info'
+                        }
+                      >
+                        {run.status}
+                      </Badge>
+                      <span className="font-mono text-[var(--q-text-primary)]">
+                        {run.input_type === 'qiskit_subset' ? 'Code Lab' : 'Circuit Studio'} ·{' '}
+                        {run.execution_mode}
+                        {run.requested_shots ? ` · ${run.requested_shots} shots` : ''}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] text-[var(--q-text-tertiary)]">
+                      {run.duration_ms !== null ? `${run.duration_ms.toFixed(1)} ms · ` : ''}
+                      {formatUpdatedAt(run.created_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Surface>
+          )}
         </div>
       </Stack>
 

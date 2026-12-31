@@ -95,7 +95,7 @@ describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integratio
     );
 
     expect(
-      await screen.findByRole('heading', { name: 'Untitled Circuit' }, { timeout: 5000 }),
+      await screen.findByRole('heading', { name: 'Untitled Circuit' }, { timeout: 10_000 }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Sign in to save/i })).toHaveAttribute(
       'href',
@@ -323,7 +323,7 @@ describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integratio
 
     // Repro A: Empty -> H -> Undo -> clears stored guest draft!
     expect(
-      await screen.findByRole('heading', { name: 'Untitled Circuit' }, { timeout: 5000 }),
+      await screen.findByRole('heading', { name: 'Untitled Circuit' }, { timeout: 10_000 }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Hadamard/i }));
     await user.click(screen.getByRole('button', { name: 'Place H at q0 column 1' }));

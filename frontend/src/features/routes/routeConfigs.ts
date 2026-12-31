@@ -1,22 +1,6 @@
 import type { FeatureEntryProps } from './FeatureEntryPage';
 
-export const PUBLIC_FEATURE_ENTRIES: Record<
-  'code-lab' | 'visualize' | 'mentor',
-  FeatureEntryProps
-> = {
-  'code-lab': {
-    eyebrow: 'Code Lab',
-    title: 'Python & Qiskit Code Lab',
-    description:
-      'Code environment for authoring supported Qiskit programs, inspecting circuit behavior, and running simulations safely.',
-    accessNote:
-      'Code Lab is currently under development. Browser code editing, circuit conversion, and isolated simulation execution are being prepared, and learner Python execution is not yet active.',
-    plannedCapabilities: [
-      'Python editor supporting documented Qiskit workflows with curated examples.',
-      'Isolated simulator execution via Qiskit Aer outside the web application server.',
-      'Clear reporting of unsupported Python constructs without silent truncation.',
-    ],
-  },
+export const PUBLIC_FEATURE_ENTRIES: Record<'visualize' | 'mentor', FeatureEntryProps> = {
   visualize: {
     eyebrow: 'Visualization Lab',
     title: 'Quantum Visualization Lab',

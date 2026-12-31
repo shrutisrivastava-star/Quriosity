@@ -8,8 +8,9 @@ import {
   useState,
   type MutableRefObject,
 } from 'react';
-import { SlidersHorizontal, Wrench } from 'lucide-react';
+import { Play, SlidersHorizontal, Wrench } from 'lucide-react';
 import {
+  Link,
   UNSAFE_DataRouterContext,
   useBlocker,
   useLocation,
@@ -25,11 +26,20 @@ import {
   ErrorState,
   LoadingState,
   PageHeading,
+  Surface,
   useToast,
 } from '../../components/ui';
 import { ApiClientError } from '../../lib/api/client';
+import type { ExecutionMode } from '../../lib/api/simulation';
 import { defaultStudioApi } from '../../lib/api/studio';
 import { useAuth } from '../../lib/auth/useAuth';
+import {
+  canonicalJsonForFingerprint,
+  consumeCodeLabToStudioHandoff,
+  storeStudioToCodeLabHandoff,
+} from '../simulation/handoff';
+import { SimulationResultsPanel } from '../simulation/SimulationResultsPanel';
+import { useSimulationRunner } from '../simulation/useSimulationRunner';
 import {
   addClbit,
   addOperation,
@@ -122,6 +132,15 @@ export function StudioPage() {
 
   const [state, dispatch] = useReducer(studioReducer, undefined, () => {
     if (!circuitId) {
+      const codeHandoff = consumeCodeLabToStudioHandoff();
+      if (codeHandoff) {
+        const s = createInitialStudioState(codeHandoff);
+        return studioReducer(s, {
+          type: 'LOAD_NEW_CIRCUIT',
+          circuit: codeHandoff,
+          markDirty: true,
+        });
+      }
       const exampleParam = searchParams.get('example');
       const starter = exampleParam ? getStarterExampleById(exampleParam) : undefined;
       if (starter) {
@@ -147,7 +166,11 @@ export function StudioPage() {
     null,
   );
 
-  const [panelTab, setPanelTab] = useState<'validation' | 'code'>('validation');
+  const [panelTab, setPanelTab] = useState<'validation' | 'code' | 'simulation'>('validation');
+  const [simMode, setSimMode] = useState<ExecutionMode>('shot_based');
+  const [simShots, setSimShots] = useState<number>(1024);
+  const [simPreMeas, setSimPreMeas] = useState<boolean>(false);
+  const [openingCodeLab, setOpeningCodeLab] = useState<boolean>(false);
   const [remoteValidation, setRemoteValidation] = useState<CircuitValidationResult | null>(null);
   const [remoteValidating, setRemoteValidating] = useState(false);
   const [remoteValidationError, setRemoteValidationError] = useState<string | null>(null);
@@ -199,6 +222,27 @@ export function StudioPage() {
     [activeValidation.summary, state.present],
   );
 
+  const simSignature = useMemo(
+    () => `${simMode}:${simShots}:${simPreMeas}:${canonicalJsonForFingerprint(state.present)}`,
+    [simMode, simShots, simPreMeas, state.present],
+  );
+
+  const {
+    activeRun,
+    recentRuns,
+    submitting: simSubmitting,
+    cancelling: simCancelling,
+    submitError: simSubmitError,
+    isResultStale: simResultStale,
+    submitRun,
+    cancelActiveRun,
+    clearRunState: clearSimulationRunState,
+    loadRunById,
+  } = useSimulationRunner({
+    currentSignature: simSignature,
+    sourceArtifactId: state.artifactId,
+  });
+
   const selectedOpIndex = useMemo(
     () => state.present.operations.findIndex((op) => op.id === state.selectedOperationId),
     [state.present.operations, state.selectedOperationId],
@@ -218,10 +262,11 @@ export function StudioPage() {
       justSavedArtifactIdRef.current = null;
       suppressGuestDraftOnceRef.current = true;
       clearGuestStudioDraft();
+      clearSimulationRunState();
       dispatch({ type: 'LOAD_NEW_CIRCUIT', circuit: createEmptyCircuit() });
     }
     prevUserIdRef.current = nextUid;
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, user, clearSimulationRunState]);
 
   // Load saved circuit artifact when visiting /studio/circuits/:circuitId.
   const loadSavedCircuit = useCallback(
@@ -924,7 +969,9 @@ export function StudioPage() {
         canRedo={state.future.length > 0}
         hasOperations={state.present.operations.length > 0}
         isAuthenticated={isAuthenticated}
-        codePanelOpen={panelTab === 'code'}
+        codePanelOpen={panelTab === 'code' && !panelCollapsed}
+        simulationPanelOpen={panelTab === 'simulation' && !panelCollapsed}
+        openingCodeLab={openingCodeLab}
         loginReturnHref={loginReturnHref}
         onUndo={() => dispatch({ type: 'UNDO' })}
         onRedo={() => dispatch({ type: 'REDO' })}
@@ -952,6 +999,32 @@ export function StudioPage() {
           } else {
             setPanelTab((t) => (t === 'code' ? 'validation' : 'code'));
           }
+        }}
+        onToggleSimulationPanel={() => {
+          setPanelCollapsed(false);
+          setPanelTab('simulation');
+        }}
+        onOpenInCodeLab={() => {
+          void (async () => {
+            setOpeningCodeLab(true);
+            try {
+              const generated = await defaultStudioApi.toQiskit(state.present);
+              storeStudioToCodeLabHandoff({
+                name: generated.circuit_name || state.present.name,
+                source: generated.code,
+              });
+              bypassNavBlockRef.current = true;
+              navigate('/code-lab');
+            } catch (err) {
+              pushToast({
+                title: 'Could not open in Code Lab',
+                description: err instanceof Error ? err.message : 'Code translation failed.',
+                tone: 'danger',
+              });
+            } finally {
+              if (mountedRef.current) setOpeningCodeLab(false);
+            }
+          })();
         }}
         onSave={() => void handleSave()}
         onBeforeAuthRedirect={() => {
@@ -1034,9 +1107,165 @@ export function StudioPage() {
             collapsed={panelCollapsed}
             onToggleCollapsed={() => setPanelCollapsed((c) => !c)}
             onRefreshCode={() => void runCodeGeneration(state.present)}
+            onOpenInCodeLab={() => {
+              void (async () => {
+                setOpeningCodeLab(true);
+                try {
+                  const generated = await defaultStudioApi.toQiskit(state.present);
+                  storeStudioToCodeLabHandoff({
+                    name: generated.circuit_name || state.present.name,
+                    source: generated.code,
+                  });
+                  bypassNavBlockRef.current = true;
+                  navigate('/code-lab');
+                } catch (err) {
+                  pushToast({
+                    title: 'Could not open in Code Lab',
+                    description: err instanceof Error ? err.message : 'Code translation failed.',
+                    tone: 'danger',
+                  });
+                } finally {
+                  if (mountedRef.current) setOpeningCodeLab(false);
+                }
+              })();
+            }}
             onInspectOperation={(opId) => {
               dispatch({ type: 'SELECT_OPERATION', operationId: opId });
             }}
+            simulationLabel={activeRun ? `Simulation (${activeRun.status})` : 'Simulation'}
+            simulationContent={
+              <div className="space-y-3">
+                <Surface
+                  tone="soft"
+                  padded="compact"
+                  className="flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="studio-sim-mode"
+                      className="font-mono text-xs text-[var(--q-text-secondary)]"
+                    >
+                      Mode:
+                    </label>
+                    <select
+                      id="studio-sim-mode"
+                      aria-label="Studio simulation mode"
+                      value={simMode}
+                      onChange={(e) => setSimMode(e.target.value as ExecutionMode)}
+                      className="h-[var(--q-control-h-compact)] rounded-[var(--q-radius-small)] border border-[var(--q-border-strong)] bg-[var(--q-surface-base)] px-2 font-mono text-xs text-[var(--q-text-primary)]"
+                    >
+                      <option value="shot_based">Shot-based</option>
+                      <option value="statevector">Statevector</option>
+                      <option value="validation_only">Validation only</option>
+                    </select>
+
+                    {simMode === 'shot_based' && (
+                      <>
+                        <label
+                          htmlFor="studio-sim-shots"
+                          className="font-mono text-xs text-[var(--q-text-secondary)]"
+                        >
+                          Shots:
+                        </label>
+                        <select
+                          id="studio-sim-shots"
+                          aria-label="Studio simulation shots"
+                          value={String(simShots)}
+                          onChange={(e) => setSimShots(Number(e.target.value))}
+                          className="h-[var(--q-control-h-compact)] rounded-[var(--q-radius-small)] border border-[var(--q-border-strong)] bg-[var(--q-surface-base)] px-2 font-mono text-xs text-[var(--q-text-primary)]"
+                        >
+                          <option value="256">256</option>
+                          <option value="1024">1024</option>
+                          <option value="2048">2048</option>
+                          <option value="4096">4096</option>
+                        </select>
+                      </>
+                    )}
+
+                    {simMode === 'statevector' && (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-xs text-[var(--q-text-secondary)]">
+                        <input
+                          type="checkbox"
+                          checked={simPreMeas}
+                          onChange={(e) => setSimPreMeas(e.target.checked)}
+                        />
+                        Pre-measurement statevector
+                      </label>
+                    )}
+                  </div>
+
+                  {isAuthenticated ? (
+                    <Button
+                      variant="primary"
+                      size="compact"
+                      loading={simSubmitting}
+                      loadingLabel="Submitting…"
+                      disabled={!activeValidation.valid}
+                      onClick={() => {
+                        void submitRun(
+                          {
+                            input_type: 'circuit_ir',
+                            execution_mode: simMode,
+                            shots: simMode === 'shot_based' ? simShots : null,
+                            pre_measurement_statevector: simPreMeas,
+                            circuit: activeValidation.normalized_circuit ?? state.present,
+                            source_artifact_id: state.artifactId,
+                            source_artifact_revision: state.revision,
+                          },
+                          simSignature,
+                        );
+                      }}
+                      leadingIcon={<Play aria-hidden="true" className="h-3.5 w-3.5" />}
+                    >
+                      Run Simulation
+                    </Button>
+                  ) : (
+                    <Link
+                      to={loginReturnHref}
+                      onClick={() => {
+                        bypassNavBlockRef.current = true;
+                        saveGuestStudioDraft(state.present);
+                      }}
+                      className="inline-flex min-h-[var(--q-control-h-compact)] items-center gap-1.5 rounded-[var(--q-radius-small)] bg-[var(--q-action-primary-bg)] px-3 font-sans text-xs font-medium text-[var(--q-action-primary-fg)] no-underline hover:bg-[var(--q-action-primary-hover)] hover:text-[var(--q-action-primary-fg)]"
+                    >
+                      Sign in to simulate
+                    </Link>
+                  )}
+                </Surface>
+
+                {isAuthenticated ? (
+                  <SimulationResultsPanel
+                    activeRun={activeRun}
+                    recentRuns={recentRuns}
+                    submitting={simSubmitting}
+                    cancelling={simCancelling}
+                    submitError={simSubmitError}
+                    isResultStale={simResultStale}
+                    onRetry={() => {
+                      void submitRun(
+                        {
+                          input_type: 'circuit_ir',
+                          execution_mode: simMode,
+                          shots: simMode === 'shot_based' ? simShots : null,
+                          pre_measurement_statevector: simPreMeas,
+                          circuit: activeValidation.normalized_circuit ?? state.present,
+                          source_artifact_id: state.artifactId,
+                          source_artifact_revision: state.revision,
+                        },
+                        simSignature,
+                      );
+                    }}
+                    onCancel={() => void cancelActiveRun()}
+                    onSelectRecentRun={(rid) => void loadRunById(rid)}
+                  />
+                ) : (
+                  <Alert tone="info" title="Sign in for isolated Qiskit Aer execution">
+                    You can build, validate, export Qiskit Python, or open in Code Lab without an
+                    account. Sign in to submit simulation jobs to the isolated Qiskit Aer worker.
+                  </Alert>
+                )}
+              </div>
+            }
           />
         </div>
 

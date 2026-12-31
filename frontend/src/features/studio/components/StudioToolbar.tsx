@@ -2,8 +2,10 @@ import {
   CheckCircle2,
   Code2,
   Eraser,
+  FlaskConical,
   FolderOpen,
   LogIn,
+  Play,
   Redo2,
   RotateCcw,
   Save,
@@ -25,6 +27,8 @@ interface StudioToolbarProps {
   hasOperations: boolean;
   isAuthenticated: boolean;
   codePanelOpen: boolean;
+  simulationPanelOpen?: boolean;
+  openingCodeLab?: boolean;
   loginReturnHref: string;
   onUndo: () => void;
   onRedo: () => void;
@@ -32,6 +36,8 @@ interface StudioToolbarProps {
   onRequestReset: () => void;
   onValidate: () => void;
   onToggleCodePanel: () => void;
+  onToggleSimulationPanel?: () => void;
+  onOpenInCodeLab?: () => void;
   onSave: () => void;
   onBeforeAuthRedirect: () => void;
   onSelectStarter: (exampleId: string) => void;
@@ -68,6 +74,8 @@ export function StudioToolbar({
   hasOperations,
   isAuthenticated,
   codePanelOpen,
+  simulationPanelOpen = false,
+  openingCodeLab = false,
   loginReturnHref,
   onUndo,
   onRedo,
@@ -75,6 +83,8 @@ export function StudioToolbar({
   onRequestReset,
   onValidate,
   onToggleCodePanel,
+  onToggleSimulationPanel,
+  onOpenInCodeLab,
   onSave,
   onBeforeAuthRedirect,
   onSelectStarter,
@@ -199,6 +209,29 @@ export function StudioToolbar({
           >
             Qiskit Code
           </Button>
+          {onToggleSimulationPanel && (
+            <Button
+              variant={simulationPanelOpen ? 'primary' : 'secondary'}
+              size="compact"
+              onClick={onToggleSimulationPanel}
+              aria-pressed={simulationPanelOpen}
+              leadingIcon={<Play aria-hidden="true" className="h-3.5 w-3.5" />}
+            >
+              Simulate
+            </Button>
+          )}
+          {onOpenInCodeLab && (
+            <Button
+              variant="secondary"
+              size="compact"
+              loading={openingCodeLab}
+              loadingLabel="Opening…"
+              onClick={onOpenInCodeLab}
+              leadingIcon={<FlaskConical aria-hidden="true" className="h-3.5 w-3.5" />}
+            >
+              Open in Code Lab
+            </Button>
+          )}
 
           {isAuthenticated ? (
             <Button

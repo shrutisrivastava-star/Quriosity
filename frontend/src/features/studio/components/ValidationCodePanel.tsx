@@ -1,11 +1,20 @@
-import { Check, ChevronDown, ChevronUp, Copy, Download, FileJson, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  FileJson,
+  FlaskConical,
+  RefreshCw,
+} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { Alert, Badge, Button, Tabs, useToast } from '../../../components/ui';
 import type { CircuitCodegenResult, CircuitDiagnostic, CircuitSummary } from '../circuitIr';
 
 interface ValidationCodePanelProps {
-  activeTab: 'validation' | 'code';
-  onTabChange: (tab: 'validation' | 'code') => void;
+  activeTab: 'validation' | 'code' | 'simulation';
+  onTabChange: (tab: 'validation' | 'code' | 'simulation') => void;
   valid: boolean;
   summary: CircuitSummary;
   diagnostics: readonly CircuitDiagnostic[];
@@ -19,7 +28,10 @@ interface ValidationCodePanelProps {
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   onRefreshCode: () => void;
+  onOpenInCodeLab?: () => void;
   onInspectOperation: (opId: string) => void;
+  simulationLabel?: string;
+  simulationContent?: ReactNode;
 }
 
 export function ValidationCodePanel({
@@ -38,7 +50,10 @@ export function ValidationCodePanel({
   collapsed = false,
   onToggleCollapsed,
   onRefreshCode,
+  onOpenInCodeLab,
   onInspectOperation,
+  simulationLabel = 'Simulation',
+  simulationContent,
 }: ValidationCodePanelProps) {
   const { pushToast } = useToast();
   const [copied, setCopied] = useState(false);
@@ -133,9 +148,9 @@ export function ValidationCodePanel({
       {!collapsed && (
         <div className="mt-3">
           <Tabs
-            ariaLabel="Circuit validation and generated code"
+            ariaLabel="Circuit validation, generated code, and simulation output"
             value={activeTab}
-            onValueChange={(val) => onTabChange(val as 'validation' | 'code')}
+            onValueChange={(val) => onTabChange(val as 'validation' | 'code' | 'simulation')}
             items={[
               {
                 value: 'validation',
@@ -211,10 +226,22 @@ export function ValidationCodePanel({
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone="info">Generated Python (Qiskit)</Badge>
                         <span className="font-mono text-[11px] text-[var(--q-text-tertiary)]">
-                          Read-only deterministic export · execution arrives in Code Lab
+                          Deterministic Python subset translation · runnable in Code Lab
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
+                        {onOpenInCodeLab && (
+                          <Button
+                            variant="primary"
+                            size="compact"
+                            onClick={onOpenInCodeLab}
+                            leadingIcon={
+                              <FlaskConical aria-hidden="true" className="h-3.5 w-3.5" />
+                            }
+                          >
+                            Open in Code Lab
+                          </Button>
+                        )}
                         <Button
                           variant="secondary"
                           size="compact"
@@ -281,6 +308,15 @@ export function ValidationCodePanel({
                   </div>
                 ),
               },
+              ...(simulationContent
+                ? [
+                    {
+                      value: 'simulation' as const,
+                      label: simulationLabel,
+                      content: <div className="space-y-3 pt-2">{simulationContent}</div>,
+                    },
+                  ]
+                : []),
             ]}
           />
         </div>

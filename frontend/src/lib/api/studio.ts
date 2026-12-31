@@ -6,6 +6,8 @@ import type {
   CircuitValidationResult,
 } from '../../features/studio/circuitIr';
 
+import type { ExecutionMode } from './simulation';
+
 export interface SavedArtifactSummary {
   id: string;
   kind: 'circuit' | 'code';
@@ -17,8 +19,22 @@ export interface SavedArtifactSummary {
   updated_at: string;
 }
 
+export interface CodeExperimentPayload {
+  schema_version: '1.0';
+  name: string;
+  source: string;
+  preferred_mode: ExecutionMode;
+  preferred_shots: number;
+  pre_measurement_statevector: boolean;
+}
+
 export interface SavedArtifactDetail extends SavedArtifactSummary {
   payload: CanonicalCircuitIR;
+}
+
+export interface SavedCodeArtifactDetail extends SavedArtifactSummary {
+  kind: 'code';
+  payload: CodeExperimentPayload;
 }
 
 export interface SavedArtifactListData {
@@ -79,9 +95,26 @@ function isSavedArtifactSummary(value: unknown): value is SavedArtifactSummary {
   );
 }
 
+function isCodeExperimentPayload(value: unknown): value is CodeExperimentPayload {
+  return (
+    isRecord(value) &&
+    value.schema_version === '1.0' &&
+    typeof value.name === 'string' &&
+    typeof value.source === 'string'
+  );
+}
+
 function isSavedArtifactDetail(value: unknown): value is SavedArtifactDetail {
   return (
     isSavedArtifactSummary(value) && isRecord((value as unknown as Record<string, unknown>).payload)
+  );
+}
+
+function isSavedCodeArtifactDetail(value: unknown): value is SavedCodeArtifactDetail {
+  return (
+    isSavedArtifactSummary(value) &&
+    value.kind === 'code' &&
+    isCodeExperimentPayload((value as unknown as Record<string, unknown>).payload)
   );
 }
 
@@ -132,10 +165,10 @@ export function createStudioApi(client = defaultApiClient) {
 
     async listMyCircuits(
       accessToken: string,
-      params?: { q?: string; limit?: number; offset?: number },
+      params?: { q?: string; limit?: number; offset?: number; kind?: 'circuit' | 'code' },
       signal?: AbortSignal,
     ): Promise<SavedArtifactListData> {
-      const search = new URLSearchParams({ kind: 'circuit' });
+      const search = new URLSearchParams({ kind: params?.kind ?? 'circuit' });
       if (params?.q && params.q.trim()) {
         search.set('q', params.q.trim());
       }
@@ -150,6 +183,73 @@ export function createStudioApi(client = defaultApiClient) {
         isSavedArtifactListData,
         {
           headers: { Authorization: `Bearer ${accessToken}` },
+          signal,
+          timeoutMs: STUDIO_TIMEOUT_MS,
+        },
+      );
+      return envelope.data!;
+    },
+
+    async listMyCodeExperiments(
+      accessToken: string,
+      params?: { q?: string; limit?: number; offset?: number },
+      signal?: AbortSignal,
+    ): Promise<SavedArtifactListData> {
+      return this.listMyCircuits(accessToken, { ...params, kind: 'code' }, signal);
+    },
+
+    async createCodeArtifact(
+      accessToken: string,
+      codeExperiment: CodeExperimentPayload,
+      signal?: AbortSignal,
+    ): Promise<SavedCodeArtifactDetail> {
+      const envelope = await client.request('POST', '/me/artifacts', isSavedCodeArtifactDetail, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: {
+          kind: 'code',
+          name: codeExperiment.name.trim(),
+          code_experiment: codeExperiment,
+        },
+        signal,
+        timeoutMs: STUDIO_TIMEOUT_MS,
+      });
+      return envelope.data!;
+    },
+
+    async getCodeArtifact(
+      accessToken: string,
+      artifactId: string,
+      signal?: AbortSignal,
+    ): Promise<SavedCodeArtifactDetail> {
+      const envelope = await client.get(
+        `/artifacts/${encodeURIComponent(artifactId)}`,
+        isSavedCodeArtifactDetail,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal,
+          timeoutMs: STUDIO_TIMEOUT_MS,
+        },
+      );
+      return envelope.data!;
+    },
+
+    async updateCodeArtifact(
+      accessToken: string,
+      artifactId: string,
+      patch: {
+        expected_revision: number;
+        name?: string;
+        code_experiment?: CodeExperimentPayload;
+      },
+      signal?: AbortSignal,
+    ): Promise<SavedCodeArtifactDetail> {
+      const envelope = await client.request(
+        'PATCH',
+        `/artifacts/${encodeURIComponent(artifactId)}`,
+        isSavedCodeArtifactDetail,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body: patch,
           signal,
           timeoutMs: STUDIO_TIMEOUT_MS,
         },

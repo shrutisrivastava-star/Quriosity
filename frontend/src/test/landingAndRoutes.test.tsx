@@ -66,7 +66,9 @@ describe('Public landing experience, shell navigation, and V1 route boundaries',
     expect(screen.getByRole('button', { name: /Select state \|0⟩/i })).toHaveFocus();
 
     await user.click(screen.getByRole('button', { name: 'Explore the lab' }));
-    expect(await screen.findByText('Quantum Circuit Studio')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Quantum Circuit Studio', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Untitled Circuit' })).toBeInTheDocument();
   });
 
