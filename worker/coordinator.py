@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -136,8 +136,10 @@ async def recover_stale_leases(
         for row in stale_rows:
             if row.cancellation_requested_at is not None:
                 row.status = "cancelled"
-                row.cancelled_at = now
+                row.cancelled_at = row.cancelled_at or now
                 row.completed_at = now
+                row.lease_expires_at = None
+                row.result_payload = None
                 row.error_code = "EXECUTION_CANCELLED"
                 row.error_message = "Simulation run was cancelled after lease expiry."
                 failed += 1
@@ -150,6 +152,7 @@ async def recover_stale_leases(
             else:
                 row.status = "failed"
                 row.completed_at = now
+                row.lease_expires_at = None
                 row.error_code = "WORKER_LEASE_EXPIRED"
                 row.error_message = "Simulation worker lease expired across maximum retry attempts."
                 failed += 1
@@ -182,6 +185,7 @@ async def claim_next_queued_run(
                         SELECT id
                         FROM simulation_runs
                         WHERE status = 'queued'
+                          AND cancellation_requested_at IS NULL
                         ORDER BY created_at ASC, id ASC
                         FOR UPDATE SKIP LOCKED
                         LIMIT 1
@@ -205,6 +209,7 @@ async def claim_next_queued_run(
         ).scalar_one()
         return {
             "id": row.id,
+            "attempt_count": row.attempt_count,
             "input_type": row.input_type,
             "input_snapshot": dict(row.input_snapshot),
             "simulation_mode": row.simulation_mode,
@@ -223,27 +228,40 @@ async def renew_lease_and_check_cancel(
     run_id: uuid.UUID,
     worker_id: str,
     lease_seconds: int,
+    attempt_count: int | None = None,
 ) -> bool:
-    """Renew job lease and return True when cancellation has been requested."""
+    """Renew active lease iff worker & attempt own a non-expired running job; return stop signal."""
     now = datetime.now(UTC)
     lease_until = now + timedelta(seconds=lease_seconds)
-    async with session_factory() as session:
-        await session.execute(
-            update(SimulationRun)
-            .where(
-                SimulationRun.id == run_id,
-                SimulationRun.worker_id == worker_id,
-                SimulationRun.status == "running",
-            )
-            .values(heartbeat_at=now, lease_expires_at=lease_until)
+    stmt = (
+        update(SimulationRun)
+        .where(
+            SimulationRun.id == run_id,
+            SimulationRun.worker_id == worker_id,
+            SimulationRun.status == "running",
+            or_(
+                SimulationRun.lease_expires_at.is_(None),
+                SimulationRun.lease_expires_at >= now,
+            ),
         )
-        cancel_ts = (
-            await session.execute(
-                select(SimulationRun.cancellation_requested_at).where(SimulationRun.id == run_id)
-            )
-        ).scalar_one_or_none()
+        .values(heartbeat_at=now, lease_expires_at=lease_until)
+        .returning(SimulationRun.cancellation_requested_at)
+    )
+    if attempt_count is not None:
+        stmt = stmt.where(SimulationRun.attempt_count == attempt_count)
+
+    async with session_factory() as session:
+        row = (await session.execute(stmt)).first()
         await session.commit()
-        return cancel_ts is not None
+        if row is None:
+            logger.warning(
+                "Lease renewal rejected for run_id=%s worker_id=%s attempt=%s; stopping sandbox",
+                run_id,
+                worker_id,
+                attempt_count,
+            )
+            return True
+        return row[0] is not None
 
 
 async def finalize_claimed_run(
@@ -253,42 +271,82 @@ async def finalize_claimed_run(
     worker_id: str,
     outcome: SandboxRunOutcome,
     started_at: datetime,
+    attempt_count: int | None = None,
 ) -> bool:
-    """Conditionally persist terminal result; reject late results if state/ownership changed."""
+    """Atomically finalize owned running job; reject stale, wrong-attempt, and cancelled runs."""
     completed_at = datetime.now(UTC)
-    duration_ms = round((completed_at - started_at).total_seconds() * 1000.0, 3)
-
-    values: dict[str, Any] = {
-        "status": outcome.status,
-        "completed_at": completed_at,
-        "duration_ms": duration_ms,
-        "result_payload": outcome.result,
-        "error_code": outcome.error_code,
-        "error_message": outcome.error_message,
-        "lease_expires_at": None,
-    }
-    if outcome.status == "cancelled":
-        values["cancelled_at"] = completed_at
+    duration_ms = round(max(0.0, (completed_at - started_at).total_seconds() * 1000.0), 3)
 
     async with session_factory() as session:
-        res = await session.execute(
-            update(SimulationRun)
-            .where(
-                SimulationRun.id == run_id,
-                SimulationRun.worker_id == worker_id,
-                SimulationRun.status == "running",
+        row = (
+            await session.execute(
+                select(SimulationRun).where(SimulationRun.id == run_id).with_for_update()
             )
-            .values(**values)
-        )
-        await session.commit()
-        updated = int(res.rowcount or 0) > 0
-        if not updated:
+        ).scalar_one_or_none()
+        if row is None:
+            return False
+        if row.status != "running" or row.worker_id != worker_id:
             logger.warning(
-                "Rejected late/stale result for run_id=%s worker_id=%s",
+                "Rejected stale/unowned result for run_id=%s worker_id=%s (status=%s owner=%s)",
                 run_id,
                 worker_id,
+                row.status,
+                row.worker_id,
             )
-        return updated
+            return False
+        if attempt_count is not None and row.attempt_count != attempt_count:
+            logger.warning(
+                "Rejected recycled-worker stale attempt run_id=%s worker=%s att=%s cur=%s",
+                run_id,
+                worker_id,
+                attempt_count,
+                row.attempt_count,
+            )
+            return False
+        if row.lease_expires_at is not None and row.lease_expires_at < completed_at:
+            logger.warning(
+                "Rejected expired-lease result for run_id=%s worker_id=%s attempt=%s",
+                run_id,
+                worker_id,
+                row.attempt_count,
+            )
+            return False
+
+        if row.cancellation_requested_at is not None:
+            row.status = "cancelled"
+            row.cancelled_at = row.cancelled_at or completed_at
+            row.completed_at = completed_at
+            row.duration_ms = duration_ms
+            row.result_payload = None
+            row.error_code = "EXECUTION_CANCELLED"
+            row.error_message = (
+                outcome.error_message
+                if outcome.status == "cancelled" and outcome.error_message
+                else "Simulation run was cancelled before completion."
+            )
+            row.lease_expires_at = None
+            await session.commit()
+            if outcome.status != "cancelled":
+                logger.warning(
+                    "Rejected late %s result after cancellation request for run_id=%s worker_id=%s",
+                    outcome.status,
+                    run_id,
+                    worker_id,
+                )
+                return False
+            return True
+
+        row.status = outcome.status
+        row.completed_at = completed_at
+        row.duration_ms = duration_ms
+        row.result_payload = None if outcome.status == "cancelled" else outcome.result
+        row.error_code = outcome.error_code
+        row.error_message = outcome.error_message
+        row.lease_expires_at = None
+        if outcome.status == "cancelled":
+            row.cancelled_at = row.cancelled_at or completed_at
+        await session.commit()
+        return True
 
 
 async def process_one_job(
@@ -300,6 +358,7 @@ async def process_one_job(
 ) -> None:
     """Watch cancellation/lease in parallel while running one isolated sandbox execution."""
     run_id: uuid.UUID = job["id"]
+    attempt_count: int | None = job.get("attempt_count")
     if job.get("cancellation_requested_at") is not None:
         await finalize_claimed_run(
             session_factory,
@@ -313,6 +372,7 @@ async def process_one_job(
                 isolation_level="skipped_cancelled",
             ),
             started_at=job["started_at"],
+            attempt_count=attempt_count,
         )
         return
 
@@ -351,6 +411,7 @@ async def process_one_job(
                     run_id=run_id,
                     worker_id=worker_id,
                     lease_seconds=settings.worker_lease_seconds,
+                    attempt_count=attempt_count,
                 )
                 if should_cancel:
                     cancel_event.set()
@@ -381,6 +442,7 @@ async def process_one_job(
         worker_id=worker_id,
         outcome=outcome,
         started_at=job["started_at"],
+        attempt_count=attempt_count,
     )
 
 
