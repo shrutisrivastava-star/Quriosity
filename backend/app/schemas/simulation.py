@@ -161,10 +161,11 @@ class SimulationRunSummary(BaseModel):
 
 
 class SimulationRunDetail(SimulationRunSummary):
-    """Complete simulation run record including bounded normalized result payload."""
+    """Complete simulation run record including bounded normalized result and canonical circuit."""
 
     result_schema_version: str
     result: NormalizedSimulationResult | None = None
+    circuit_snapshot: dict[str, Any] | None = None
     config: dict[str, Any] = Field(default_factory=dict)
     retention_expires_at: datetime
 

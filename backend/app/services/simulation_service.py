@@ -153,11 +153,14 @@ def _to_detail(row: SimulationRun) -> SimulationRunDetail:
     parsed_result: NormalizedSimulationResult | None = None
     if row.result_payload is not None:
         parsed_result = NormalizedSimulationResult.model_validate(row.result_payload)
+    raw_circuit = (row.input_snapshot or {}).get("circuit")
+    circuit_snapshot = dict(raw_circuit) if isinstance(raw_circuit, dict) else None
     base = _to_summary(row)
     return SimulationRunDetail(
         **base.model_dump(),
         result_schema_version=row.result_schema_version,
         result=parsed_result,
+        circuit_snapshot=circuit_snapshot,
         config=dict(row.config or {}),
         retention_expires_at=row.retention_expires_at,
     )

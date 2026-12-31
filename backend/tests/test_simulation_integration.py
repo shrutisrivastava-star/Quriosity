@@ -283,6 +283,9 @@ async def test_simulation_queue_worker_cancellation_lease_and_code_artifacts() -
                     await client.get(f"/api/v1/simulation-runs/{sv_run_id}", headers=auth_a)
                 ).json()["data"]
                 assert sv_done["status"] == "succeeded"
+                assert sv_done["circuit_snapshot"] is not None
+                assert sv_done["circuit_snapshot"]["num_qubits"] == 2
+                assert "source" not in sv_done["circuit_snapshot"]
                 assert abs(sv_done["result"]["norm_squared"] - 1.0) < 1e-9
                 amps = {a["basis_state"]: a["probability"] for a in sv_done["result"]["amplitudes"]}
                 assert abs(amps["00"] - 0.5) < 1e-6

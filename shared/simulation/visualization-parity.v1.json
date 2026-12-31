@@ -1,0 +1,974 @@
+{
+  "schema_version": "1.0",
+  "generator": "Qiskit 2.6.3 / AerSimulator 0.18.4 statevector",
+  "cases": [
+    {
+      "id": "ket_0",
+      "label": "|0\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "|0\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": []
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 1.0,
+          "imag": 0.0,
+          "probability": 1.0
+        },
+        {
+          "basis_state": "1",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        }
+      ],
+      "expected_bloch": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "ket_1",
+      "label": "|1\u27e9 via X|0\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "|1\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "X",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "1",
+          "real": 1.0,
+          "imag": 0.0,
+          "probability": 1.0
+        }
+      ],
+      "expected_bloch": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    },
+    {
+      "id": "h_ket_0",
+      "label": "H|0\u27e9 = |+\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "H|0\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        },
+        {
+          "basis_state": "1",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        }
+      ],
+      "expected_bloch": [
+        1.0000000000000002,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "h_ket_1",
+      "label": "H|1\u27e9 = |\u2212\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "H|1\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "X",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.7071067811865476,
+          "imag": -8.659560562354934e-17,
+          "probability": 0.5000000000000001
+        },
+        {
+          "basis_state": "1",
+          "real": -0.7071067811865476,
+          "imag": 8.659560562354934e-17,
+          "probability": 0.5000000000000001
+        }
+      ],
+      "expected_bloch": [
+        -1.0000000000000002,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "x_ket_0",
+      "label": "X|0\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "X|0\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "X",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "1",
+          "real": 1.0,
+          "imag": 0.0,
+          "probability": 1.0
+        }
+      ],
+      "expected_bloch": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    },
+    {
+      "id": "y_ket_0",
+      "label": "Y|0\u27e9 = i|1\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "Y|0\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "Y",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.0,
+          "imag": -0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "1",
+          "real": 0.0,
+          "imag": 1.0,
+          "probability": 1.0
+        }
+      ],
+      "expected_bloch": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    },
+    {
+      "id": "z_plus",
+      "label": "Z|+\u27e9 = |\u2212\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "Z|+\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "Z",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        },
+        {
+          "basis_state": "1",
+          "real": -0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        }
+      ],
+      "expected_bloch": [
+        -1.0000000000000002,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "s_plus",
+      "label": "S|+\u27e9 = |+i\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "S|+\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "S",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        },
+        {
+          "basis_state": "1",
+          "real": 0.0,
+          "imag": 0.7071067811865476,
+          "probability": 0.5000000000000001
+        }
+      ],
+      "expected_bloch": [
+        0.0,
+        1.0000000000000002,
+        0.0
+      ]
+    },
+    {
+      "id": "t_plus",
+      "label": "T|+\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "T|+\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "T",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        },
+        {
+          "basis_state": "1",
+          "real": 0.5,
+          "imag": 0.5,
+          "probability": 0.5
+        }
+      ],
+      "expected_bloch": [
+        0.7071067811865476,
+        0.7071067811865476,
+        0.0
+      ]
+    },
+    {
+      "id": "h_h",
+      "label": "H -> H = I",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "H->H",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 1.0000000000000002,
+          "imag": -6.123233995736767e-17,
+          "probability": 1.0000000000000004
+        },
+        {
+          "basis_state": "1",
+          "real": 0.0,
+          "imag": 6.123233995736767e-17,
+          "probability": 3.7493994566546454e-33
+        }
+      ],
+      "expected_bloch": [
+        0.0,
+        0.0,
+        1.0000000000000004
+      ]
+    },
+    {
+      "id": "rx_pi_2",
+      "label": "RX(\u03c0/2)|0\u27e9 = |-i\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "RX(pi/2)",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "RX",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": [
+              1.5707963267948966
+            ]
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        },
+        {
+          "basis_state": "1",
+          "real": 0.0,
+          "imag": -0.7071067811865476,
+          "probability": 0.5000000000000001
+        }
+      ],
+      "expected_bloch": [
+        0.0,
+        -1.0000000000000002,
+        0.0
+      ]
+    },
+    {
+      "id": "ry_pi_3",
+      "label": "RY(\u03c0/3)|0\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "RY(pi/3)",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "RY",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": [
+              1.0471975511965976
+            ]
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.8660254037844387,
+          "imag": 0.0,
+          "probability": 0.7500000000000001
+        },
+        {
+          "basis_state": "1",
+          "real": 0.49999999999999994,
+          "imag": 0.0,
+          "probability": 0.24999999999999994
+        }
+      ],
+      "expected_bloch": [
+        0.8660254037844386,
+        0.0,
+        0.5000000000000002
+      ]
+    },
+    {
+      "id": "rz_pi_2_plus",
+      "label": "RZ(\u03c0/2)|+\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "RZ(pi/2)|+\u27e9",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "RZ",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": [
+              1.5707963267948966
+            ]
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "0",
+          "real": 0.5000000000000001,
+          "imag": -0.5000000000000001,
+          "probability": 0.5000000000000002
+        },
+        {
+          "basis_state": "1",
+          "real": 0.5000000000000001,
+          "imag": 0.5000000000000001,
+          "probability": 0.5000000000000002
+        }
+      ],
+      "expected_bloch": [
+        0.0,
+        1.0000000000000004,
+        0.0
+      ]
+    },
+    {
+      "id": "bell_phi_plus",
+      "label": "Bell (|00\u27e9 + |11\u27e9)/\u221a2",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "Bell",
+        "num_qubits": 2,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "CX",
+            "qubits": [
+              0,
+              1
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "00",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        },
+        {
+          "basis_state": "01",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "10",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "11",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        }
+      ]
+    },
+    {
+      "id": "ghz_3",
+      "label": "3-Qubit GHZ",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "GHZ-3",
+        "num_qubits": 3,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "CX",
+            "qubits": [
+              0,
+              1
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-3",
+            "gate": "CX",
+            "qubits": [
+              1,
+              2
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "000",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        },
+        {
+          "basis_state": "001",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "010",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "011",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "100",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "101",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "110",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "111",
+          "real": 0.7071067811865476,
+          "imag": 0.0,
+          "probability": 0.5000000000000001
+        }
+      ]
+    },
+    {
+      "id": "cz_phase",
+      "label": "CZ Phase Flip on |11\u27e9",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "CZ Phase",
+        "num_qubits": 2,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "H",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "H",
+            "qubits": [
+              1
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-3",
+            "gate": "CZ",
+            "qubits": [
+              0,
+              1
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "00",
+          "real": 0.5000000000000001,
+          "imag": 0.0,
+          "probability": 0.2500000000000001
+        },
+        {
+          "basis_state": "01",
+          "real": 0.5000000000000001,
+          "imag": 0.0,
+          "probability": 0.2500000000000001
+        },
+        {
+          "basis_state": "10",
+          "real": 0.5000000000000001,
+          "imag": 0.0,
+          "probability": 0.2500000000000001
+        },
+        {
+          "basis_state": "11",
+          "real": -0.5000000000000001,
+          "imag": 0.0,
+          "probability": 0.2500000000000001
+        }
+      ]
+    },
+    {
+      "id": "swap_x0",
+      "label": "SWAP(0,1) on X(0)",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "SWAP",
+        "num_qubits": 2,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "X",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "SWAP",
+            "qubits": [
+              0,
+              1
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "00",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "01",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "10",
+          "real": 1.0,
+          "imag": 0.0,
+          "probability": 1.0
+        },
+        {
+          "basis_state": "11",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        }
+      ]
+    },
+    {
+      "id": "ccx_110",
+      "label": "Toffoli CCX(0,1,2) with X(0),X(1)",
+      "circuit": {
+        "schema_version": "1.0",
+        "name": "CCX",
+        "num_qubits": 3,
+        "num_clbits": 0,
+        "operations": [
+          {
+            "id": "op-1",
+            "gate": "X",
+            "qubits": [
+              0
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-2",
+            "gate": "X",
+            "qubits": [
+              1
+            ],
+            "clbits": [],
+            "params": []
+          },
+          {
+            "id": "op-3",
+            "gate": "CCX",
+            "qubits": [
+              0,
+              1,
+              2
+            ],
+            "clbits": [],
+            "params": []
+          }
+        ]
+      },
+      "qiskit_version": "2.6.3",
+      "aer_version": "0.18.4",
+      "amplitudes": [
+        {
+          "basis_state": "000",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "001",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "010",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "011",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "100",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "101",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "110",
+          "real": 0.0,
+          "imag": 0.0,
+          "probability": 0.0
+        },
+        {
+          "basis_state": "111",
+          "real": 1.0,
+          "imag": 0.0,
+          "probability": 1.0
+        }
+      ]
+    }
+  ]
+}

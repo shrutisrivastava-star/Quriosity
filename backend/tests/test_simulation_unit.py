@@ -427,3 +427,65 @@ def test_restricted_subprocess_strips_secrets_and_enforces_timeout(
     assert timeout_out.status == "timed_out"
     assert timeout_out.error_code == "EXECUTION_TIMEOUT"
     assert (time.perf_counter() - t0) < 4.0
+
+
+def test_simulation_run_detail_exposes_canonical_circuit_snapshot_without_raw_source() -> None:
+    """Phase 4 contract: _to_detail exposes immutable canonical IR only, omitting raw Python."""
+    from datetime import UTC, datetime
+
+    from app.db.models import SimulationRun
+    from app.services.simulation_service import _to_detail
+
+    now = datetime.now(UTC)
+    sample_circuit = {
+        "schema_version": "1.0",
+        "name": "Hadamard Test",
+        "num_qubits": 1,
+        "num_clbits": 0,
+        "operations": [{"id": "op-1", "gate": "H", "qubits": [0], "params": []}],
+    }
+    row = SimulationRun(
+        id=uuid4(),
+        owner_id=uuid4(),
+        input_type="qiskit_subset",
+        input_snapshot={
+            "circuit": sample_circuit,
+            "source": "from qiskit import QuantumCircuit\nqc = QuantumCircuit(1)\nqc.h(0)\n",
+        },
+        circuit_fingerprint="abc123",
+        circuit_schema_version="1.0",
+        result_schema_version="1.0",
+        simulation_mode="statevector",
+        simulator_name="qiskit_aer",
+        config={},
+        requested_shots=None,
+        status="queued",
+        attempt_count=0,
+        max_attempts=2,
+        created_at=now,
+        retention_expires_at=now,
+    )
+    detail = _to_detail(row)
+    assert detail.circuit_snapshot == sample_circuit
+    assert "source" not in detail.model_dump()
+    assert detail.circuit_snapshot is not None and "source" not in detail.circuit_snapshot
+
+    legacy_row = SimulationRun(
+        id=uuid4(),
+        owner_id=uuid4(),
+        input_type="circuit_ir",
+        input_snapshot={},
+        circuit_fingerprint="legacy",
+        circuit_schema_version="1.0",
+        result_schema_version="1.0",
+        simulation_mode="validation_only",
+        simulator_name="qiskit_aer",
+        config={},
+        requested_shots=None,
+        status="queued",
+        attempt_count=0,
+        max_attempts=2,
+        created_at=now,
+        retention_expires_at=now,
+    )
+    assert _to_detail(legacy_row).circuit_snapshot is None

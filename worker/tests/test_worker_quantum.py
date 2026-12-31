@@ -700,3 +700,43 @@ def test_sandbox_handles_large_pipes_overflow_cancellation_and_cleanup(
     # 5. All temporary sandbox directories cleaned up across all exit paths
     assert len(created_temp_dirs) == 4
     assert all(not d.exists() for d in created_temp_dirs)
+
+
+def test_visualization_parity_fixtures_match_qiskit_aer() -> None:
+    """Verify shared visualization parity fixtures match live Qiskit Aer statevector outputs."""
+    import json
+
+    parity_path = REPO_ROOT / "shared" / "simulation" / "visualization-parity.v1.json"
+    data = json.loads(parity_path.read_text(encoding="utf-8"))
+    cases = data["cases"]
+    assert len(cases) >= 18
+
+    for case in cases:
+        res = execute_runner_payload(
+            {
+                "job_id": f"check-{case['id']}",
+                "execution_mode": "statevector",
+                "circuit": case["circuit"],
+            }
+        )
+        assert res["status"] == "succeeded", case["id"]
+        assert math.isclose(res["norm_squared"], 1.0, abs_tol=1e-9)
+        actual_amps = res["amplitudes"]
+        expected_amps = case["amplitudes"]
+        assert len(actual_amps) == len(expected_amps)
+        for act, exp in zip(actual_amps, expected_amps, strict=True):
+            assert act["basis_state"] == exp["basis_state"]
+            assert math.isclose(act["real"], exp["real"], abs_tol=1e-9)
+            assert math.isclose(act["imag"], exp["imag"], abs_tol=1e-9)
+            assert math.isclose(act["probability"], exp["probability"], abs_tol=1e-9)
+        if "expected_bloch" in case:
+            a = complex(actual_amps[0]["real"], actual_amps[0]["imag"])
+            b = complex(actual_amps[1]["real"], actual_amps[1]["imag"])
+            c = a.conjugate() * b
+            bloch = [
+                2.0 * c.real,
+                2.0 * c.imag,
+                (a.real**2 + a.imag**2) - (b.real**2 + b.imag**2),
+            ]
+            for coord_act, coord_exp in zip(bloch, case["expected_bloch"], strict=True):
+                assert math.isclose(coord_act, coord_exp, abs_tol=1e-9)
