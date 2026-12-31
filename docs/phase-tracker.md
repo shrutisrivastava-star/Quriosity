@@ -193,31 +193,31 @@ Deliver a responsive quantum learning and experimentation platform that supports
 
 **Evidence to record:** `docs/reports/QUR-P3-001.md` and `docs/reports/QUR-P3-001/screenshots/`.
 
-### Phase 4 — Visualization Lab
+### Phase 4 — Visualization Lab *(Implemented — Ready for review `QUR-P4-001`)*
 
 **Objective:** Present actual simulator outputs in mathematically appropriate visual forms.
 
 **In scope**
 
-- [ ] Implement measurement histogram and probability distribution views.
-- [ ] Implement statevector amplitude table/visualization.
-- [ ] Choose and document complex amplitude conventions (real/imaginary or magnitude/phase).
-- [ ] Implement Bloch sphere for supported single-qubit pure states.
-- [ ] Provide an appropriate alternative representation for mixed and multi-qubit states.
-- [ ] Implement step-by-step state inspection for supported circuit operations.
-- [ ] Add before/after comparisons where technically justified.
-- [ ] Label basis states, axes, units, shots, and simulator settings.
-- [ ] Add empty/loading/error/unsupported states.
+- [x] Implement measurement histogram and probability distribution views. *(Evidence: `MeasurementHistogramView.tsx` & `ProbabilityDistributionView.tsx` with `Counts`/`Percentages`, `Basis`/`Frequency` sort, sparse-histogram truncation notice, sortable Data Table, Qiskit `classical_bit_order` + `measurement_mapping`, and strict empirical vs exact `|α|²` separation + fingerprint/qubit/clbit compatibility verification)*
+- [x] Implement statevector amplitude table/visualization. *(Evidence: `StatevectorExplorerView.tsx` supporting 10q/12q 4,096-amplitude pagination (`32/page`), bitstring search, non-negligible filter, `Re + Im` / `|α| & Phase` / `Probabilities` modes, `rad`/`deg` toggle, `Σ|α|²` normalization badge, and inspector selection)*
+- [x] Choose and document complex amplitude conventions (real/imaginary or magnitude/phase). *(Evidence: little-endian `little_endian_rightmost_q0`, `analyzeAmplitude` `atan2` phase convention with undefined phase below `1e-9`, global-phase invariance `globalPhaseFidelity` in `quantumMath.ts` & `QUR-P4-001.md`)*
+- [x] Implement Bloch sphere for supported single-qubit pure states. *(Evidence: lazy-loaded Three.js `BlochSphere3DCanvas.tsx` with `OrbitControls`, `(y, z, x)` scene keeping `+Z |0⟩` vertical, projected basis labels, keyboard arrows/`+`/`-`/`0`, reduced-motion static updates, strict WebGL `dispose()`, `2D Fallback` SVG projection `BlochSphereSvgFallback.tsx`, and `BlochSphereView.tsx` inspector)*
+- [x] Provide an appropriate alternative representation for mixed and multi-qubit states. *(Evidence: `BlochSphereView.tsx` truthful pure-Bloch unavailability alert + partial-trace `computeReducedQubitStates` computing per-qubit Bloch radius `‖r_k‖`, purity `Tr(ρ_k²)`, and marginals `P(0)`/`P(1)` distinguishing separable product states from entangled Bell/GHZ subsystems)*
+- [x] Implement step-by-step state inspection for supported circuit operations. *(Evidence: bounded `computeCircuitEvolution` (`<= 8` qubits, `<= 64` ops) & `GateEvolutionView.tsx` with Reset/Previous/Play-Pause/Next, slider, speed selector, measurement boundary pause, and synchronized step Bloch / reduced-state views)*
+- [x] Add before/after comparisons where technically justified. *(Evidence: `GateEvolutionView.tsx` step-to-step `AmplitudeDeltaItem` `Δ` table + gold dashed before-state Bloch ghost vector; `ProbabilityDistributionView.tsx` compatible shot vs exact `Δ = observed − exact` comparison)*
+- [x] Label basis states, axes, units, shots, and simulator settings. *(Evidence: explicit badges/labels on `VisualizationLabPage.tsx` header & Contextual Quantum Inspector sidebar: `qiskit_aer` / Qiskit & Aer versions, `completed_shots`, `basis_order`, `measurement_mapping`, synthetic teaching sample badges, stale source banner)*
+- [x] Add empty/loading/error/unsupported states. *(Evidence: `LoadingState`, `ErrorState` on `404` isolation/missing run, `failed`/`timed_out`/`cancelled` alerts without fabricated visuals, `validation_only` explanation, shot-only Bloch unavailability notice, incompatible run overlay blocker, out-of-bounds evolution warning)*
 
 **Exit criteria**
 
-- [ ] Visualizations are derived from actual normalized execution results or explicitly marked theoretical demonstrations.
-- [ ] Test cases for |0>, |1>, H|0>, Pauli gates, and Bell-state measurement behavior match known expectations.
-- [ ] Bloch sphere is never used to misrepresent arbitrary multi-qubit or mixed states.
-- [ ] Finite-shot counts are not presented as exact theoretical probabilities.
-- [ ] Responsive and accessibility checks pass for the supported visualizations.
+- [x] Visualizations are derived from actual normalized execution results or explicitly marked theoretical demonstrations. *(Evidence: authenticated `/visualize/:runId` consumes Qiskit Aer payloads via sanitized `SimulationRunDetail.circuit_snapshot`; public `/visualize` uses `guidedDemos.ts` exact evolution & explicitly labeled `Teaching Demo Synthetic Sample`)*
+- [x] Test cases for |0>, |1>, H|0>, Pauli gates, and Bell-state measurement behavior match known expectations. *(Evidence: `shared/simulation/visualization-parity.v1.json` 18 real Qiskit `2.6.3`/Aer `0.18.4` fixtures verified by both `test_visualization_parity_fixtures_match_qiskit_aer` and `quantumVisualizationMath.test.ts` to `< 1e-9`)*
+- [x] Bloch sphere is never used to misrepresent arbitrary multi-qubit or mixed states. *(Evidence: `BlochSphereView.tsx` blocks single pure-state Bloch rendering whenever `numQubits > 1`, `shot_based` without statevector, or normalization fails, showing partial-trace diagnostics instead)*
+- [x] Finite-shot counts are not presented as exact theoretical probabilities. *(Evidence: separated `Observed probability (count / N)` vs `Exact probability |α|²` badges, un-fabricated comparison alert when shot run lacks compatible exact run)*
+- [x] Responsive and accessibility checks pass for the supported visualizations. *(Evidence: `visualizationLabUi.test.tsx` + `run_p4_browser_e2e.py` Chromium `axe-core` 0 serious/critical violations & zero horizontal overflow across `1920..320px`, production bundle keeping Three.js out of `/`)*
 
-**Evidence to record:** test circuit IDs, expected values, screenshots, numerical parity checks, and browser/viewports.
+**Evidence to record:** `docs/reports/QUR-P4-001.md`, `docs/reports/QUR-P4-001/screenshots/` (18 screenshots), `shared/simulation/visualization-parity.v1.json`.
 
 ### Phase 5 — AI Quantum Intelligence
 

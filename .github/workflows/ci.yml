@@ -295,3 +295,6 @@ jobs:
 
       - name: Run Phase 3 Code Lab & Simulation browser E2E verification
         run: python scripts/run_p3_browser_e2e.py
+
+      - name: Run Phase 4 Quantum Visualization Lab browser E2E verification
+        run: python scripts/run_p4_browser_e2e.py

@@ -389,12 +389,12 @@ async function main() {
     await checkNoHorizontalOverflow(page, 'studio-mobile-390', 390);
     await shot(page, '12-studio-mobile-390.png');
 
-    // 7. Placeholder boundaries remain cleanly unimplemented for Visualize & Mentor
+    // 7. Placeholder boundary remains cleanly unimplemented for Mentor while /visualize renders Visualization Lab
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const pRoute of ['/visualize', '/mentor']) {
-      await page.goto(`${BASE_URL}${pRoute}`, { waitUntil: 'domcontentloaded' });
-      await page.getByText(/currently under development|coming soon/i).waitFor({ timeout: 12_000 });
-    }
+    await page.goto(`${BASE_URL}/mentor`, { waitUntil: 'domcontentloaded' });
+    await page.getByText(/currently under development|coming soon/i).waitFor({ timeout: 12_000 });
+    await page.goto(`${BASE_URL}/visualize`, { waitUntil: 'domcontentloaded' });
+    await page.getByText(/Quantum Visualization Lab/i).waitFor({ timeout: 12_000 });
 
     // 8. Production preview verification + verify Monaco is NOT loaded on / landing page!
     if (PREVIEW_URL) {
