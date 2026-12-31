@@ -79,11 +79,25 @@ function CodeLabDataRouterBlocker({
   bypassRef: MutableRefObject<boolean>;
   onBlocked: (controls: { proceed: () => void; reset: () => void } | null) => void;
 }) {
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    if (!when || bypassRef.current) return false;
-    if (nextLocation.pathname.startsWith('/auth/')) return false;
-    return currentLocation.pathname !== nextLocation.pathname;
-  });
+  const whenRef = useRef(when);
+  whenRef.current = when;
+
+  const shouldBlock = useCallback(
+    ({
+      currentLocation,
+      nextLocation,
+    }: {
+      currentLocation: { pathname: string };
+      nextLocation: { pathname: string };
+    }) => {
+      if (!whenRef.current || bypassRef.current) return false;
+      if (nextLocation.pathname.startsWith('/auth/')) return false;
+      return currentLocation.pathname !== nextLocation.pathname;
+    },
+    [bypassRef],
+  );
+
+  const blocker = useBlocker(shouldBlock);
 
   useEffect(() => {
     if (blocker.state === 'blocked') {

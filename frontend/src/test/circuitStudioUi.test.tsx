@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { MemoryRouter, RouterProvider } from 'react-router-dom';
@@ -360,17 +360,23 @@ describe('Phase 2 Circuit Studio UI, Codegen, Persistence & Workspace Integratio
     expect(
       await screen.findByRole('button', { name: /Operation 1: Hadamard on q0/i }),
     ).toBeInTheDocument();
+    await waitFor(() => expect(loadGuestStudioDraft()?.operations).toHaveLength(1));
 
-    await router.navigate(-1);
+    await act(async () => {
+      await router.navigate(-1);
+    });
     const navDlg = await screen.findByRole('dialog');
     expect(within(navDlg).getByText(/Leave with unsaved changes/i)).toBeInTheDocument();
     await user.click(within(navDlg).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(router.state.location.pathname).toBe('/studio');
     expect(
       screen.getByRole('button', { name: /Operation 1: Hadamard on q0/i }),
     ).toBeInTheDocument();
 
-    await router.navigate(-1);
+    await act(async () => {
+      await router.navigate(-1);
+    });
     const navDlg2 = await screen.findByRole('dialog');
     await user.click(within(navDlg2).getByRole('button', { name: 'Discard & continue' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));

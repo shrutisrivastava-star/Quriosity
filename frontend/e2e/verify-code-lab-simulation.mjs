@@ -281,6 +281,45 @@ async function main() {
     await page.getByText(/No active simulation worker/i).waitFor({ timeout: 8_000 });
     await page.unroute('**/api/v1/simulation-runs');
     expectingSimulatedError = false;
+    // Recover directly via Retry simulation button
+    await page.getByRole('button', { name: 'Retry simulation' }).click();
+    await page.getByText('Theoretical Statevector Amplitudes').waitFor({ timeout: 45_000 });
+
+    // 2b. Real large-statevector execution (10-qubit and 12-qubit GHZ) through UI + coordinator
+    const ghz10Source = [
+      'from qiskit import QuantumCircuit',
+      'qc = QuantumCircuit(10, 0, name="GHZ 10q")',
+      'qc.h(0)',
+      ...Array.from({ length: 9 }, (_, i) => `qc.cx(${i}, ${i + 1})`),
+      '',
+    ].join('\n');
+    await setMonacoSource(page, ghz10Source);
+    await page.getByText('Valid Qiskit Subset').waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Run Simulation' }).click();
+    await page.getByText('|0000000000⟩').waitFor({ timeout: 45_000 });
+    await page.getByText('|1111111111⟩').waitFor({ timeout: 10_000 });
+    await page.getByText('0.7071 + 0.0000i').first().waitFor({ timeout: 10_000 });
+
+    const ghz12Source = [
+      'from qiskit import QuantumCircuit',
+      'qc = QuantumCircuit(12, 0, name="GHZ 12q")',
+      'qc.h(0)',
+      ...Array.from({ length: 11 }, (_, i) => `qc.cx(${i}, ${i + 1})`),
+      '',
+    ].join('\n');
+    await setMonacoSource(page, ghz12Source);
+    await page.getByText('Valid Qiskit Subset').waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Run Simulation' }).click();
+    await page.getByText('|000000000000⟩').waitFor({ timeout: 45_000 });
+    await page.getByText('|111111111111⟩').waitFor({ timeout: 10_000 });
+    await shot(page, '06b-codelab-ghz12-statevector.png');
+
+    // 2c. Real cancellation flow from UI (Stop run while queued/running)
+    await page.getByRole('button', { name: 'Run Simulation' }).click();
+    const stopBtn = page.getByRole('button', { name: 'Stop run' });
+    await stopBtn.waitFor({ timeout: 15_000 });
+    await stopBtn.click();
+    await page.getByText('Simulation run cancelled').waitFor({ timeout: 25_000 });
 
     // 3. Execute simulation directly from Circuit Studio
     await page.goto(`${BASE_URL}/studio`, { waitUntil: 'networkidle' });
