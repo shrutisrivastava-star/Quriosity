@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
+from pathlib import Path
 
-import pytest
-from fastapi.testclient import TestClient
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-from app.core.config import Settings
-from app.core.runtime import configure_windows_selector_event_loop
-from app.main import create_app
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.core.config import Settings  # noqa: E402
+from app.core.runtime import configure_windows_selector_event_loop  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 configure_windows_selector_event_loop()
 

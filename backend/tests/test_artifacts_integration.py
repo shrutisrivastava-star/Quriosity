@@ -110,11 +110,11 @@ async def test_saved_artifacts_crud_isolation_optimistic_lock_and_revoked_sessio
 
                 r_kind = await client.post(
                     "/api/v1/me/artifacts",
-                    json={"kind": "code", "name": "Bad Kind", "circuit": bell},
+                    json={"kind": "code", "name": "Missing Code Payload", "circuit": bell},
                     headers=auth_a,
                 )
                 assert r_kind.status_code == 422
-                assert r_kind.json()["error"]["code"] == "UNSUPPORTED_ARTIFACT_KIND"
+                assert r_kind.json()["error"]["code"] == "CODE_EXPERIMENT_INVALID"
 
                 # 2. User A saves two circuits -> revision=1, no-store cache control.
                 r_c1 = await client.post(
