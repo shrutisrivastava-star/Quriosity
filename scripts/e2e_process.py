@@ -168,7 +168,7 @@ def stop_owned_services(
     port_release_timeout_s: float = 12.0,
 ) -> None:
     """Stop every owned service tree in reverse startup order and verify port release."""
-    ports = [svc.port for svc in services]
+    ports = [svc.port for svc in services if svc.port is not None]
     errors: list[str] = []
     for svc in reversed(services):
         try:

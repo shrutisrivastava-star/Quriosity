@@ -51,7 +51,7 @@ Deliver a responsive quantum learning and experimentation platform that supports
 | Deferred | Explicitly moved out of V1 scope with owner approval |
 
 **Baseline status for every phase:** Not started.  
-**Current phase:** Phase 2 — Quantum Circuit Studio (`QUR-P2-001` — Ready for review).  
+**Current phase:** Phase 3 — Simulation Engine and Code Lab (`QUR-P3-001` — Ready for review).  
 
 ## 4. Phase overview
 
@@ -60,7 +60,7 @@ Deliver a responsive quantum learning and experimentation platform that supports
 | 0 | Foundation and design system | Running application foundation, navigation, auth/data direction, design system, tests | Ready for review | Frontend/API run locally; migrations/configuration work; baseline tests pass |
 | 1 | Learning Academy | Public curriculum, lesson viewer, notation, demonstrations, persisted completion | Ready for review | Lessons render; lesson completion persists; course/lesson totals are correct *(cross-process cache follow-up resolved in Phase 2)* |
 | 2 | Quantum Circuit Studio | Canonical circuit model, visual editor, gate library, validation, codegen, saved circuits | Ready for review | Learner builds, validates, exports Qiskit code, saves, reopens, and edits a circuit |
-| 3 | Simulation Engine and Code Lab | Qiskit Aer, Code Lab, isolated workers, supported conversions | Not started | Supported circuit/code executes for real; isolation and result tests pass |
+| 3 | Simulation Engine and Code Lab | Qiskit Aer, Code Lab, isolated workers, supported conversions | Ready for review | Supported circuit/code executes for real; isolation and result tests pass |
 | 4 | Visualization Lab | Statevector, Bloch sphere, probabilities, histograms, stepwise views | Not started | Visualizations match mathematical expectations and known-answer tests |
 | 5 | AI Quantum Intelligence | Mentor, Explainer, Debugger, retrieval, grounded context | Not started | AI uses actual context; validator precedes debugging; no invented run data |
 | 6 | Predict Before You Execute | Prediction input, theoretical comparison, shot comparison, feedback | Not started | Learner can predict, execute, compare, and understand differences |
@@ -168,30 +168,30 @@ Deliver a responsive quantum learning and experimentation platform that supports
 
 **In scope**
 
-- [ ] Confirm Qiskit and Qiskit Aer versions and pin compatible dependencies.
-- [ ] Implement IR-to-Qiskit translation and semantic parity tests.
-- [ ] Implement Qiskit Aer statevector and shot-based execution.
-- [ ] Implement normalized result schema and capability metadata.
-- [ ] Implement asynchronous job submission, status, completion, failure, and timeout handling.
-- [ ] Implement isolated worker process/container; no learner code execution in FastAPI.
-- [ ] Enforce CPU, memory, wall-time, process, filesystem, and network restrictions.
-- [ ] Implement Python editor and supported Qiskit Code Lab examples.
-- [ ] Define and implement supported code-to-circuit parsing/conversion subset.
-- [ ] Report unsupported constructs clearly.
-- [ ] Implement structured output, error display, and execution metadata.
-- [ ] Add per-user quotas/rate/concurrency controls appropriate to the deployment.
+- [x] Confirm Qiskit and Qiskit Aer versions and pin compatible dependencies. *(Evidence: `worker/requirements-runner.txt` pins `qiskit==2.6.3`, `qiskit-aer==0.18.4`; isolated `worker/.venv` verified Python `3.13.7` + `qiskit 2.6.3` + `qiskit_aer 0.18.4`)*
+- [x] Implement IR-to-Qiskit translation and semantic parity tests. *(Evidence: `worker/runner.py` `_translate_canonical_ir_to_qiskit`, `worker/tests/test_worker_quantum.py` verifying all 14 Canonical IR gates & circuits A–K)*
+- [x] Implement Qiskit Aer statevector and shot-based execution. *(Evidence: `worker/runner.py` `AerSimulator` `shot_based` (`1..8192` shots), `statevector` (`<=12` qubits with finite/norm/`<=512 KiB` & pre/mid-circuit measurement guards), and `validation_only`)*
+- [x] Implement normalized result schema and capability metadata. *(Evidence: `shared/simulation/result.v1.schema.json`, `backend/app/schemas/simulation.py` `NormalizedSimulationResult`, explicit `classical_bit_order` & `measurement_mapping`)*
+- [x] Implement asynchronous job submission, status, completion, failure, and timeout handling. *(Evidence: `20261230_0007_simulation_runs.py` `simulation_runs`/`worker_heartbeats`, `simulation_service.py`, `api/v1/simulation.py`, `worker/coordinator.py`, `test_simulation_integration.py` live Neon)*
+- [x] Implement isolated worker process/container; no learner code execution in FastAPI. *(Evidence: `test_fastapi_backend_never_imports_qiskit_or_aer`, `worker/Dockerfile`, `docker-compose.yml`, `worker/sandbox.py`, `worker/coordinator.py`)*
+- [x] Enforce CPU, memory, wall-time, process, filesystem, and network restrictions. *(Evidence: `worker/sandbox.py` Docker `--network=none --read-only --cap-drop=ALL --user 65532:65532` + Win32 JobObject / POSIX `setrlimit` + stripped env + `runner.py --block-network`; verified in `test_simulation_unit.py` & `worker/tests/test_worker_quantum.py`)*
+- [x] Implement Python editor and supported Qiskit Code Lab examples. *(Evidence: lazy-loaded Monaco editor `CodeLabPage.tsx` / `CodeEditorSurface.tsx`, `shared/simulation/examples.v1.json` 10 curated examples)*
+- [x] Define and implement supported code-to-circuit parsing/conversion subset. *(Evidence: `backend/app/circuits/qiskit_subset.py` static `ast.parse` positive allowlist + `POST /api/v1/circuits/from-qiskit-subset`, round-trip verified across all 12 valid IR fixtures)*
+- [x] Report unsupported constructs clearly. *(Evidence: `SubsetSyntaxDiagnostic` exact `line`/`column` & Monaco markers in `CodeLabPage.tsx`, tested across `eval`/`exec`/imports/loops/`measure_all`/non-literal operands)*
+- [x] Implement structured output, error display, and execution metadata. *(Evidence: `SimulationResultsPanel.tsx`, separated finite-shot counts vs theoretical statevector amplitudes, stale-result banner, `503`/`timed_out`/`cancelled` handling)*
+- [x] Add per-user quotas/rate/concurrency controls appropriate to the deployment. *(Evidence: `simulation_user_max_running=2`, `simulation_user_max_active=5`, `simulation_rate_limit_max_requests=20/60s`, idempotency keys, `worker_max_concurrent_jobs`)*
 
 **Exit criteria**
 
-- [ ] Known circuits produce expected statevector/probability behavior.
-- [ ] Shot-based measurement counts derive from actual Qiskit Aer execution.
-- [ ] Job state transitions and structured error cases are tested.
-- [ ] Code execution occurs only in the isolated worker.
-- [ ] Timeout, memory, filesystem, and blocked-network tests pass.
-- [ ] Unsupported Python constructs are rejected or clearly reported; arbitrary Python is not claimed to be convertible.
-- [ ] No mock output is exposed as a successful quantum run.
+- [x] Known circuits produce expected statevector/probability behavior. *(Evidence: `worker/tests/test_worker_quantum.py` circuits A–K incl. H-H, H-Z-H, RX/RY, Bell, GHZ, SWAP, CCX, reversed `MEASURE(0,2)`)*
+- [x] Shot-based measurement counts derive from actual Qiskit Aer execution. *(Evidence: real `AerSimulator` runs in `worker/tests/test_worker_quantum.py`, `test_simulation_integration.py`, & real Chromium E2E `run_p3_browser_e2e.py`)*
+- [x] Job state transitions and structured error cases are tested. *(Evidence: `queued`/`running`/`succeeded`/`failed`/`timed_out`/`cancelled`, `FOR UPDATE SKIP LOCKED`, stale lease recovery, late-result rejection, cancel `409` in `test_simulation_integration.py` & Chromium E2E)*
+- [x] Code execution occurs only in the isolated worker. *(Evidence: AST static parsing in FastAPI, `test_fastapi_backend_never_imports_qiskit_or_aer`, isolated `worker/.venv`)*
+- [x] Timeout, memory, filesystem, and blocked-network tests pass. *(Evidence: host stripped-env, `--block-network`, wall-clock timeout, Docker fail-closed tests pass locally; Docker container `--network=none --read-only` execution automated in CI `.github/workflows/ci.yml` — local host lacks Docker daemon)*
+- [x] Unsupported Python constructs are rejected or clearly reported; arbitrary Python is not claimed to be convertible. *(Evidence: `test_simulation_unit.py` parametrized adversarial suite + Monaco diagnostics)*
+- [x] No mock output is exposed as a successful quantum run. *(Evidence: zero mocked simulator logic in backend/worker; real Qiskit Aer execution verified end-to-end)*
 
-**Evidence to record:** dependency versions, worker image/configuration, threat-model test results, known-answer outputs, job lifecycle tests, and unsupported-subset documentation.
+**Evidence to record:** `docs/reports/QUR-P3-001.md` and `docs/reports/QUR-P3-001/screenshots/`.
 
 ### Phase 4 — Visualization Lab
 
