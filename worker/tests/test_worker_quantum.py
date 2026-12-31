@@ -519,3 +519,184 @@ def test_sandbox_enforces_wall_time_timeout(
     assert outcome.error_code == "EXECUTION_TIMEOUT"
     assert elapsed < 4.0
     assert os.path.exists(slow_runner)
+
+
+def _ghz_circuit(qubits: int, *, measure: bool = False) -> dict[str, Any]:
+    ops: list[tuple[str, list[int], list[int], list[float]]] = [("H", [0], [], [])]
+    for idx in range(qubits - 1):
+        ops.append(("CX", [idx, idx + 1], [], []))
+    if measure:
+        for idx in range(qubits):
+            ops.append(("MEASURE", [idx], [idx], []))
+    return _circuit(f"GHZ-{qubits}q", qubits, qubits if measure else 0, ops)
+
+
+def test_real_sandbox_2q_10q_12q_statevector_no_pipe_deadlock() -> None:
+    """Exercise run_in_sandbox() on 2q Bell and 10q/12q GHZ outputs exceeding OS pipe buffers."""
+    bell_outcome = asyncio.run(
+        run_in_sandbox(
+            {
+                "job_id": "sb-bell-2q-sv",
+                "execution_mode": "statevector",
+                "circuit": _ghz_circuit(2),
+            },
+            backend="restricted_subprocess",
+            wall_time_seconds=15.0,
+            memory_mb=512,
+            max_result_bytes=524_288,
+        )
+    )
+    assert bell_outcome.status == "succeeded", bell_outcome.error_message
+    assert bell_outcome.result is not None
+    assert len(bell_outcome.result["amplitudes"]) == 4
+
+    ghz10_outcome = asyncio.run(
+        run_in_sandbox(
+            {
+                "job_id": "sb-ghz-10q-sv",
+                "execution_mode": "statevector",
+                "circuit": _ghz_circuit(10),
+            },
+            backend="restricted_subprocess",
+            wall_time_seconds=15.0,
+            memory_mb=512,
+            max_result_bytes=524_288,
+        )
+    )
+    assert ghz10_outcome.status == "succeeded", ghz10_outcome.error_message
+    assert ghz10_outcome.result is not None
+    assert len(ghz10_outcome.result["amplitudes"]) == 1024
+    amps_10 = _amp_map(ghz10_outcome.result)
+    assert math.isclose(abs(amps_10["0" * 10]) ** 2, 0.5, abs_tol=1e-9)
+    assert math.isclose(abs(amps_10["1" * 10]) ** 2, 0.5, abs_tol=1e-9)
+
+    ghz12_outcome = asyncio.run(
+        run_in_sandbox(
+            {
+                "job_id": "sb-ghz-12q-sv",
+                "execution_mode": "statevector",
+                "circuit": _ghz_circuit(12),
+            },
+            backend="restricted_subprocess",
+            wall_time_seconds=15.0,
+            memory_mb=512,
+            max_result_bytes=524_288,
+        )
+    )
+    assert ghz12_outcome.status == "succeeded", ghz12_outcome.error_message
+    assert ghz12_outcome.result is not None
+    assert len(ghz12_outcome.result["amplitudes"]) == 4096
+    amps_12 = _amp_map(ghz12_outcome.result)
+    assert math.isclose(abs(amps_12["0" * 12]) ** 2, 0.5, abs_tol=1e-9)
+    assert math.isclose(abs(amps_12["1" * 12]) ** 2, 0.5, abs_tol=1e-9)
+
+
+def test_sandbox_handles_large_pipes_overflow_cancellation_and_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify valid >pipe output, limit overflow, large stderr, cancel, malformed JSON, cleanup."""
+    created_temp_dirs: list[Path] = []
+    real_tempdir = __import__("tempfile").TemporaryDirectory
+
+    class _TrackingTempDir(real_tempdir):  # type: ignore[misc, valid-type]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            created_temp_dirs.append(Path(self.name))
+
+    monkeypatch.setattr("worker.sandbox.tempfile.TemporaryDirectory", _TrackingTempDir)
+
+    # 1. Valid stdout > 200 KiB (well above typical Windows/Linux OS pipe buffers) + 180 KiB stderr
+    noisy_ok = tmp_path / "noisy_ok.py"
+    noisy_ok.write_text(
+        "import json, sys\n"
+        "sys.stdin.read()\n"
+        "sys.stderr.write('W' * 180000)\n"
+        "sys.stderr.flush()\n"
+        "sys.stdout.write(json.dumps({'status': 'succeeded', 'blob': 'X' * 220000}))\n"
+        "sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("worker.sandbox.RUNNER_SCRIPT", noisy_ok)
+    ok_res = asyncio.run(
+        run_in_sandbox(
+            {"job_id": "pipe-ok", "circuit": {}},
+            backend="restricted_subprocess",
+            wall_time_seconds=5.0,
+            memory_mb=256,
+            max_result_bytes=524_288,
+        )
+    )
+    assert ok_res.status == "succeeded", ok_res.error_message
+    assert ok_res.result is not None and len(ok_res.result["blob"]) == 220_000
+
+    # 2. Output exceeding configured 512 KiB result limit -> bounded fail during collection
+    too_big = tmp_path / "too_big.py"
+    too_big.write_text(
+        "import json, sys\n"
+        "sys.stdout.write(json.dumps({'status': 'succeeded', 'blob': 'Y' * 650000}))\n"
+        "sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("worker.sandbox.RUNNER_SCRIPT", too_big)
+    big_res = asyncio.run(
+        run_in_sandbox(
+            {"job_id": "pipe-overflow", "circuit": {}},
+            backend="restricted_subprocess",
+            wall_time_seconds=5.0,
+            memory_mb=256,
+            max_result_bytes=524_288,
+        )
+    )
+    assert big_res.status == "failed"
+    assert big_res.error_code == "RESULT_SIZE_LIMIT_EXCEEDED"
+
+    # 3. Malformed JSON / failure exit cleanup
+    bad_json = tmp_path / "bad_json.py"
+    bad_json.write_text("import sys\nsys.stdout.write('{broken')\nsys.exit(0)\n", encoding="utf-8")
+    monkeypatch.setattr("worker.sandbox.RUNNER_SCRIPT", bad_json)
+    bad_res = asyncio.run(
+        run_in_sandbox(
+            {"job_id": "bad-json", "circuit": {}},
+            backend="restricted_subprocess",
+            wall_time_seconds=5.0,
+            memory_mb=256,
+            max_result_bytes=524_288,
+        )
+    )
+    assert bad_res.status == "failed"
+    assert bad_res.error_code == "SIMULATOR_PROCESS_ERROR"
+
+    # 4. Cancellation terminates running subprocess quickly
+    sleeper = tmp_path / "sleeper.py"
+    sleeper.write_text("import time\ntime.sleep(10)\n", encoding="utf-8")
+    monkeypatch.setattr("worker.sandbox.RUNNER_SCRIPT", sleeper)
+
+    async def _run_and_cancel() -> Any:
+        ev = asyncio.Event()
+
+        async def _trigger() -> None:
+            await asyncio.sleep(0.15)
+            ev.set()
+
+        t = asyncio.create_task(_trigger())
+        try:
+            return await run_in_sandbox(
+                {"job_id": "cancel-fast", "circuit": {}},
+                backend="restricted_subprocess",
+                wall_time_seconds=10.0,
+                memory_mb=256,
+                max_result_bytes=524_288,
+                cancel_event=ev,
+            )
+        finally:
+            await t
+
+    t0 = time.perf_counter()
+    cancel_res = asyncio.run(_run_and_cancel())
+    assert cancel_res.status == "cancelled"
+    assert cancel_res.error_code == "EXECUTION_CANCELLED"
+    assert time.perf_counter() - t0 < 4.0
+
+    # 5. All temporary sandbox directories cleaned up across all exit paths
+    assert len(created_temp_dirs) == 4
+    assert all(not d.exists() for d in created_temp_dirs)

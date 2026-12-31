@@ -12,9 +12,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import IO, Any, Literal
 
 RunnerBackend = Literal["docker", "restricted_subprocess"]
 
@@ -25,6 +26,8 @@ RUNNER_SCRIPT = WORKER_DIR / "runner.py"
 MAX_WALL_TIME_SECONDS = 15.0
 MAX_MEMORY_MB = 512
 MAX_RESULT_BYTES = 524_288
+MAX_STDERR_BYTES = 16_384
+PIPE_CHUNK_BYTES = 32_768
 
 
 @dataclass(frozen=True)
@@ -159,6 +162,83 @@ def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
         proc.wait(timeout=3)
 
 
+def _cleanup_docker_container(docker_exe: str | None, container_name: str) -> None:
+    if not docker_exe:
+        return
+    subprocess.run(
+        [docker_exe, "rm", "-f", container_name],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+        check=False,
+    )
+
+
+def _write_stdin(stream: IO[bytes] | None, payload: bytes) -> None:
+    """Write stdin payload from a worker thread so large inputs never block the event loop."""
+    if stream is None:
+        return
+    try:
+        view = memoryview(payload)
+        offset = 0
+        while offset < len(view):
+            chunk = view[offset : offset + PIPE_CHUNK_BYTES]
+            stream.write(chunk)
+            offset += len(chunk)
+        stream.flush()
+    except (BrokenPipeError, OSError, ValueError):
+        pass
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            stream.close()
+
+
+def _read_bounded_pipe(
+    stream: IO[bytes] | None,
+    *,
+    max_bytes: int,
+    drain_beyond_limit: bool,
+    on_overflow: Callable[[], None] | None = None,
+) -> tuple[bytes, bool]:
+    """Read a child pipe continuously into a bounded buffer without OS pipe deadlock."""
+    if stream is None:
+        return b"", False
+    buf = bytearray()
+    exceeded = False
+    read_fn = getattr(stream, "read1", None) or stream.read
+    try:
+        while True:
+            chunk = read_fn(PIPE_CHUNK_BYTES)
+            if not chunk:
+                break
+            if len(buf) + len(chunk) > max_bytes:
+                exceeded = True
+                remaining = max_bytes - len(buf)
+                if remaining > 0:
+                    buf.extend(chunk[:remaining])
+                if on_overflow is not None:
+                    on_overflow()
+                if not drain_beyond_limit:
+                    break
+            elif not exceeded:
+                buf.extend(chunk)
+    except (OSError, ValueError):
+        pass
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            stream.close()
+    return bytes(buf), exceeded
+
+
+def _close_proc_pipes(proc: subprocess.Popen[bytes] | None) -> None:
+    if proc is None:
+        return
+    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        if pipe is not None:
+            with contextlib.suppress(OSError, ValueError):
+                pipe.close()
+
+
 def check_docker_available() -> bool:
     """Return True when the Docker CLI and daemon respond cleanly."""
     docker_exe = shutil.which("docker")
@@ -279,6 +359,9 @@ async def run_in_sandbox(
 
     proc: subprocess.Popen[bytes] | None = None
     win_job: int | None = None
+    docker_exe = shutil.which("docker") if backend == "docker" else None
+    background_tasks: list[asyncio.Task[Any]] = []
+    waiter_tasks: list[asyncio.Task[Any]] = []
     try:
         popen_kwargs: dict[str, Any] = {
             "stdin": subprocess.PIPE,
@@ -294,59 +377,109 @@ async def run_in_sandbox(
                 cpu_cap = max(2, int(wall_time_seconds) + 2)
                 popen_kwargs["preexec_fn"] = lambda: _apply_posix_rlimits(memory_mb, cpu_cap)
 
-        proc = subprocess.Popen(cmd, **popen_kwargs)
+        try:
+            proc = subprocess.Popen(cmd, **popen_kwargs)
+        except (OSError, ValueError) as exc:
+            return SandboxRunOutcome(
+                status="failed",
+                result=None,
+                error_code="SIMULATOR_PROCESS_ERROR",
+                error_message=f"Failed to start isolated simulation runner: {type(exc).__name__}.",
+                isolation_level=isolation_level,
+            )
+
         if backend == "restricted_subprocess" and os.name == "nt":
             win_job = _attach_windows_job_limits(proc.pid, memory_mb)
 
-        assert proc.stdin is not None
-        proc.stdin.write(input_bytes)
-        proc.stdin.close()
+        loop = asyncio.get_running_loop()
+        overflow_event = asyncio.Event()
 
-        deadline = asyncio.get_running_loop().time() + wall_time_seconds
-        while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                if backend == "docker":
-                    docker_exe = shutil.which("docker")
-                    if docker_exe:
-                        subprocess.run(
-                            [docker_exe, "rm", "-f", container_name],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            check=False,
-                        )
-                _kill_process_tree(proc)
-                return SandboxRunOutcome(
-                    status="cancelled",
-                    result=None,
-                    error_code="EXECUTION_CANCELLED",
-                    error_message="Simulation run was cancelled while executing.",
-                    isolation_level=isolation_level,
-                )
-            if asyncio.get_running_loop().time() >= deadline:
-                if backend == "docker":
-                    docker_exe = shutil.which("docker")
-                    if docker_exe:
-                        subprocess.run(
-                            [docker_exe, "rm", "-f", container_name],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            check=False,
-                        )
-                _kill_process_tree(proc)
-                return SandboxRunOutcome(
-                    status="timed_out",
-                    result=None,
-                    error_code="EXECUTION_TIMEOUT",
-                    error_message=(
-                        f"Simulation exceeded the {wall_time_seconds:.1f}s "
-                        "wall-clock execution limit."
-                    ),
-                    isolation_level=isolation_level,
-                )
-            await asyncio.sleep(0.1)
+        def _notify_overflow() -> None:
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(overflow_event.set)
 
-        stdout_bytes = proc.stdout.read(max_result_bytes + 4096) if proc.stdout else b""
-        if len(stdout_bytes) > max_result_bytes:
+        stdin_task = asyncio.create_task(asyncio.to_thread(_write_stdin, proc.stdin, input_bytes))
+        stdout_task = asyncio.create_task(
+            asyncio.to_thread(
+                _read_bounded_pipe,
+                proc.stdout,
+                max_bytes=max_result_bytes,
+                drain_beyond_limit=False,
+                on_overflow=_notify_overflow,
+            )
+        )
+        stderr_task = asyncio.create_task(
+            asyncio.to_thread(
+                _read_bounded_pipe,
+                proc.stderr,
+                max_bytes=MAX_STDERR_BYTES,
+                drain_beyond_limit=True,
+            )
+        )
+        background_tasks = [stdin_task, stdout_task, stderr_task]
+
+        wait_task: asyncio.Task[int] = asyncio.create_task(asyncio.to_thread(proc.wait))
+        overflow_wait_task: asyncio.Task[bool] = asyncio.create_task(overflow_event.wait())
+        cancel_wait_task: asyncio.Task[bool] | None = (
+            asyncio.create_task(cancel_event.wait()) if cancel_event is not None else None
+        )
+        waiter_tasks = [wait_task, overflow_wait_task]
+        if cancel_wait_task is not None:
+            waiter_tasks.append(cancel_wait_task)
+
+        done, _ = await asyncio.wait(
+            waiter_tasks,
+            timeout=wall_time_seconds,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+
+        if cancel_wait_task is not None and cancel_wait_task in done:
+            if backend == "docker":
+                await asyncio.to_thread(_cleanup_docker_container, docker_exe, container_name)
+            await asyncio.to_thread(_kill_process_tree, proc)
+            return SandboxRunOutcome(
+                status="cancelled",
+                result=None,
+                error_code="EXECUTION_CANCELLED",
+                error_message="Simulation run was cancelled while executing.",
+                isolation_level=isolation_level,
+            )
+
+        if overflow_wait_task in done:
+            if backend == "docker":
+                await asyncio.to_thread(_cleanup_docker_container, docker_exe, container_name)
+            await asyncio.to_thread(_kill_process_tree, proc)
+            return SandboxRunOutcome(
+                status="failed",
+                result=None,
+                error_code="RESULT_SIZE_LIMIT_EXCEEDED",
+                error_message="Simulation output exceeded the 512 KiB maximum result size limit.",
+                isolation_level=isolation_level,
+            )
+
+        if wait_task not in done:
+            if backend == "docker":
+                await asyncio.to_thread(_cleanup_docker_container, docker_exe, container_name)
+            await asyncio.to_thread(_kill_process_tree, proc)
+            return SandboxRunOutcome(
+                status="timed_out",
+                result=None,
+                error_code="EXECUTION_TIMEOUT",
+                error_message=(
+                    f"Simulation exceeded the {wall_time_seconds:.1f}s wall-clock execution limit."
+                ),
+                isolation_level=isolation_level,
+            )
+
+        try:
+            await asyncio.wait_for(asyncio.gather(*background_tasks), timeout=2.0)
+        except TimeoutError:
+            _close_proc_pipes(proc)
+            await asyncio.gather(*background_tasks, return_exceptions=True)
+
+        stdout_bytes, stdout_overflowed = stdout_task.result()
+        stderr_bytes, _ = stderr_task.result()
+        if stdout_overflowed or len(stdout_bytes) > max_result_bytes:
             return SandboxRunOutcome(
                 status="failed",
                 result=None,
@@ -356,11 +489,7 @@ async def run_in_sandbox(
             )
 
         if not stdout_bytes.strip():
-            stderr_preview = (
-                proc.stderr.read(512).decode("utf-8", errors="replace").strip()
-                if proc.stderr
-                else ""
-            )
+            stderr_preview = stderr_bytes.decode("utf-8", errors="replace").strip()
             return SandboxRunOutcome(
                 status="failed",
                 result=None,
@@ -376,7 +505,25 @@ async def run_in_sandbox(
                 isolation_level=isolation_level,
             )
 
-        parsed = json.loads(stdout_bytes.decode("utf-8"))
+        try:
+            parsed = json.loads(stdout_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return SandboxRunOutcome(
+                status="failed",
+                result=None,
+                error_code="SIMULATOR_PROCESS_ERROR",
+                error_message="Isolated simulation runner emitted invalid JSON output.",
+                isolation_level=isolation_level,
+            )
+        if not isinstance(parsed, dict):
+            return SandboxRunOutcome(
+                status="failed",
+                result=None,
+                error_code="SIMULATOR_PROCESS_ERROR",
+                error_message="Isolated simulation runner emitted malformed output payload.",
+                isolation_level=isolation_level,
+            )
+
         status_val = parsed.get("status", "failed")
         if status_val == "succeeded":
             return SandboxRunOutcome(
@@ -396,8 +543,24 @@ async def run_in_sandbox(
             isolation_level=isolation_level,
         )
     finally:
+        for task in waiter_tasks:
+            if not task.done():
+                task.cancel()
+        if waiter_tasks:
+            await asyncio.gather(*waiter_tasks, return_exceptions=True)
+
         if proc is not None and proc.poll() is None:
+            if backend == "docker":
+                _cleanup_docker_container(docker_exe, container_name)
             _kill_process_tree(proc)
+
+        _close_proc_pipes(proc)
+        if background_tasks:
+            for task in background_tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*background_tasks, return_exceptions=True)
+
         _close_windows_job(win_job)
         if temp_ctx is not None:
             with contextlib.suppress(OSError):
