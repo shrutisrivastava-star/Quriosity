@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0",
+  "examples": [
+    {
+      "id": "identity-basis",
+      "title": "Identity Evolution (|0⟩ Baseline)",
+      "recommended_mode": "statevector",
+      "recommended_shots": 1024,
+      "demonstrates": "A clean single-qubit register initialized in computational basis state |0⟩ with no gates applied.",
+      "theoretical_expectation": "Statevector amplitude is 1.0 + 0.0i on |0⟩ and 0.0 on |1⟩ (P(|0⟩) = 1.0).",
+      "sampling_note": "In statevector mode the state is exact; if you add a measurement and run shots, c[0] = 0 deterministically.",
+      "source": "# Identity Evolution (|0> Baseline)\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(1, 0, name=\"Identity Baseline\")\n"
+    },
+    {
+      "id": "pauli-x-measure",
+      "title": "Pauli-X Bit Flip & Measurement",
+      "recommended_mode": "shot_based",
+      "recommended_shots": 1024,
+      "demonstrates": "Applies a Pauli-X π rotation around the X axis to flip |0⟩ into |1⟩ before measuring into c[0].",
+      "theoretical_expectation": "Computational basis outcome '1' has theoretical probability 1.0.",
+      "sampling_note": "In ideal Qiskit Aer shots, every sample returns '1' because |1⟩ is a computational basis eigenstate.",
+      "source": "# Pauli-X Bit Flip & Measurement\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(1, 1, name=\"Pauli-X Measurement\")\nqc.x(0)\nqc.measure(0, 0)\n"
+    },
+    {
+      "id": "hadamard-superposition",
+      "title": "Hadamard Equal Superposition",
+      "recommended_mode": "shot_based",
+      "recommended_shots": 1024,
+      "demonstrates": "Places q[0] into |+⟩ = (|0⟩ + |1⟩) / √2 using a single Hadamard gate and measures c[0].",
+      "theoretical_expectation": "Statevector amplitudes are [1/√2, 1/√2] ≈ [0.7071, 0.7071], giving theoretical P(0) = 0.5 and P(1) = 0.5.",
+      "sampling_note": "Finite-shot sampling exhibits binomial fluctuations around 50/50 (roughly ±3% at 1024 shots).",
+      "source": "# Hadamard Equal Superposition\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(1, 1, name=\"Hadamard Superposition\")\nqc.h(0)\nqc.measure(0, 0)\n"
+    },
+    {
+      "id": "bell-state",
+      "title": "Bell State Entanglement (|Φ+⟩)",
+      "recommended_mode": "shot_based",
+      "recommended_shots": 1024,
+      "demonstrates": "Entangles q[0] and q[1] via H on q[0] followed by CNOT (CX) controlled by q[0] targeting q[1].",
+      "theoretical_expectation": "Pre-measurement state is (|00⟩ + |11⟩) / √2; only correlated outcomes '00' and '11' have non-zero probability (0.5 each).",
+      "sampling_note": "Observed counts vary statistically around 50% '00' and 50% '11', while '01' and '10' remain 0 in ideal simulation.",
+      "source": "# Bell State Entanglement\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(2, 2, name=\"Bell State\")\nqc.h(0)\nqc.cx(0, 1)\nqc.measure(0, 0)\nqc.measure(1, 1)\n"
+    },
+    {
+      "id": "ghz-three-qubit",
+      "title": "Three-Qubit GHZ State",
+      "recommended_mode": "shot_based",
+      "recommended_shots": 1024,
+      "demonstrates": "Extends entanglement across three qubits via H on q[0], CX(0, 1), and CX(0, 2).",
+      "theoretical_expectation": "Statevector is (|000⟩ + |111⟩) / √2; theoretical probabilities are 0.5 for '000' and 0.5 for '111'.",
+      "sampling_note": "Finite-shot runs split between '000' and '111' with sampling variance; mixed bitstrings do not occur under ideal noise-free simulation.",
+      "source": "# Three-Qubit GHZ State\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(3, 3, name=\"Three-Qubit GHZ\")\nqc.h(0)\nqc.cx(0, 1)\nqc.cx(0, 2)\nqc.measure(0, 0)\nqc.measure(1, 1)\nqc.measure(2, 2)\n"
+    },
+    {
+      "id": "rotation-probability",
+      "title": "Parametric RY Rotation Probabilities",
+      "recommended_mode": "shot_based",
+      "recommended_shots": 1024,
+      "demonstrates": "Applies RY(π/3) to rotate |0⟩ continuously toward |1⟩ before measuring.",
+      "theoretical_expectation": "P(0) = cos²(π/6) = 0.75 and P(1) = sin²(π/6) = 0.25.",
+      "sampling_note": "Observed frequencies converge toward 75% '0' and 25% '1' as shot count increases.",
+      "source": "# Parametric RY Rotation Probabilities\nimport math\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(1, 1, name=\"RY(pi/3) Probability\")\nqc.ry(math.pi / 3, 0)\nqc.measure(0, 0)\n"
+    },
+    {
+      "id": "relative-phase-interference",
+      "title": "Relative Phase & H-Z-H Interference",
+      "recommended_mode": "statevector",
+      "recommended_shots": 1024,
+      "demonstrates": "Demonstrates how a relative Z phase flip between two Hadamard gates converts |0⟩ cleanly into |1⟩ via interference.",
+      "theoretical_expectation": "H|0⟩ = |+⟩, Z|+⟩ = |−⟩, H|−⟩ = |1⟩. Statevector probability is 1.0 on |1⟩ (and 0.0 on |0⟩).",
+      "sampling_note": "Switch to statevector mode to verify exact amplitude [0, 1] directly, or add qc.measure(0, 0) to observe 100% '1' counts.",
+      "source": "# Relative Phase & H-Z-H Interference\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(1, 0, name=\"H-Z-H Phase Interference\")\nqc.h(0)\nqc.z(0)\nqc.h(0)\n"
+    },
+    {
+      "id": "controlled-z-phase",
+      "title": "Controlled-Z Symmetric Phase Gate",
+      "recommended_mode": "statevector",
+      "recommended_shots": 1024,
+      "demonstrates": "Applies Hadamards to q[0] and q[1] followed by CZ(0, 1), flipping the phase solely on |11⟩.",
+      "theoretical_expectation": "Produces (|00⟩ + |01⟩ + |10⟩ - |11⟩) / 2, where every basis state has probability 0.25 but |11⟩ carries real amplitude -0.5.",
+      "sampling_note": "Shot counts alone cannot distinguish the negative phase on |11⟩; statevector inspection exposes the sign flip.",
+      "source": "# Controlled-Z Symmetric Phase Gate\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(2, 0, name=\"Controlled-Z Phase\")\nqc.h(0)\nqc.h(1)\nqc.cz(0, 1)\n"
+    },
+    {
+      "id": "swap-qubits",
+      "title": "SWAP Wire State Exchange",
+      "recommended_mode": "shot_based",
+      "recommended_shots": 1024,
+      "demonstrates": "Initializes q[0] = |1⟩ and q[1] = |0⟩ (|01⟩ in Qiskit ordering), then swaps them so q[1] = |1⟩ and q[0] = |0⟩.",
+      "theoretical_expectation": "With q[0]->c[0] and q[1]->c[1], Qiskit big-endian bitstring c[1]c[0] returns '10' with probability 1.0.",
+      "sampling_note": "In Qiskit, c[0] is the rightmost character of '10' and c[1] is leftmost.",
+      "source": "# SWAP Wire State Exchange\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(2, 2, name=\"SWAP State Exchange\")\nqc.x(0)\nqc.swap(0, 1)\nqc.measure(0, 0)\nqc.measure(1, 1)\n"
+    },
+    {
+      "id": "reversed-measurement-mapping",
+      "title": "Reversed Classical Bit Mapping",
+      "recommended_mode": "shot_based",
+      "recommended_shots": 1024,
+      "demonstrates": "Flips q[0] = |1⟩ and leaves q[2] = |0⟩, then routes q[0] to c[2] and q[2] to c[0] to illustrate Qiskit classical register ordering.",
+      "theoretical_expectation": "Because c[2] receives q[0]=1 and c[1]=0, c[0]=q[2]=0, big-endian classical bitstring c[2]c[1]c[0] is '100' with probability 1.0.",
+      "sampling_note": "Notice Qiskit reverses classical index order left-to-right so c[n-1] sits on the left and c[0] sits on the right.",
+      "source": "# Reversed Classical Bit Mapping\nfrom qiskit import QuantumCircuit\n\nqc = QuantumCircuit(3, 3, name=\"Reversed Measurement\")\nqc.x(0)\nqc.measure(0, 2)\nqc.measure(1, 1)\nqc.measure(2, 0)\n"
+    }
+  ]
+}

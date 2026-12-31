@@ -11,6 +11,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -595,4 +597,128 @@ class SavedArtifact(Base):
         CheckConstraint("revision >= 1", name="saved_artifacts_revision_pos"),
         Index("ix_saved_artifacts_owner_kind_updated", "owner_id", "kind", "updated_at"),
         Index("ix_saved_artifacts_owner_updated", "owner_id", "updated_at"),
+    )
+
+
+class SimulationRun(Base):
+    """Persistent PostgreSQL-backed simulation job queue record & bounded result."""
+
+    __tablename__ = "simulation_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_artifact_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("saved_artifacts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    source_artifact_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    input_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    input_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    circuit_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    circuit_schema_version: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="1.0", server_default="1.0"
+    )
+    simulation_mode: Mapped[str] = mapped_column(String(24), nullable=False)
+    simulator_name: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="qiskit_aer", server_default="qiskit_aer"
+    )
+    config: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    requested_shots: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="queued", server_default="queued"
+    )
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2, server_default="2"
+    )
+    worker_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    result_schema_version: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="1.0", server_default="1.0"
+    )
+    result_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancellation_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retention_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'timed_out', 'cancelled')",
+            name="simulation_runs_status_valid",
+        ),
+        CheckConstraint(
+            "input_type IN ('circuit_ir', 'qiskit_subset')",
+            name="simulation_runs_input_type_valid",
+        ),
+        CheckConstraint(
+            "simulation_mode IN ('shot_based', 'statevector', 'validation_only')",
+            name="simulation_runs_mode_valid",
+        ),
+        CheckConstraint(
+            "requested_shots IS NULL OR (requested_shots >= 1 AND requested_shots <= 8192)",
+            name="simulation_runs_shots_range",
+        ),
+        CheckConstraint("attempt_count >= 0", name="simulation_runs_attempts_nonneg"),
+        CheckConstraint("max_attempts >= 1", name="simulation_runs_max_attempts_pos"),
+        Index("ix_simulation_runs_queue_claim", "status", "created_at"),
+        Index("ix_simulation_runs_owner_created", "owner_id", "created_at"),
+        Index("ix_simulation_runs_lease_sweep", "status", "lease_expires_at"),
+        Index("ix_simulation_runs_retention", "retention_expires_at"),
+        Index(
+            "uq_simulation_runs_owner_idempotency",
+            "owner_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+
+class WorkerHeartbeat(Base):
+    """Liveness heartbeat registered by running isolated worker coordinator processes."""
+
+    __tablename__ = "worker_heartbeats"
+
+    worker_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    runner_backend: Mapped[str] = mapped_column(String(32), nullable=False)
+    qiskit_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    aer_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    active_jobs: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    max_concurrent_jobs: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2, server_default="2"
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_heartbeat_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

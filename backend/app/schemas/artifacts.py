@@ -13,12 +13,24 @@ from app.circuits.schemas import CircuitSummary
 ArtifactKind = Literal["circuit", "code"]
 
 
+class CodeExperimentPayload(BaseModel):
+    """Validated payload schema stored for `kind='code'` saved experiments."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    name: str = Field(min_length=1, max_length=120)
+    source: str = Field(max_length=16_384)
+    preferred_mode: Literal["shot_based", "statevector", "validation_only"] = "shot_based"
+    preferred_shots: int = Field(default=1024, ge=1, le=8192)
+    pre_measurement_statevector: bool = False
+
+
 class CreateArtifactRequest(BaseModel):
-    """Create a persistent owner-scoped artifact (circuit IR v1 in Phase 2)."""
+    """Create a persistent owner-scoped artifact (`circuit` IR v1 or `code` experiment)."""
 
     kind: ArtifactKind = "circuit"
     name: str | None = Field(default=None, max_length=120)
     circuit: Any = None
+    code_experiment: CodeExperimentPayload | dict[str, Any] | None = None
 
 
 class UpdateArtifactRequest(BaseModel):
@@ -27,6 +39,7 @@ class UpdateArtifactRequest(BaseModel):
     expected_revision: int = Field(ge=1)
     name: str | None = Field(default=None, max_length=120)
     circuit: Any = None
+    code_experiment: CodeExperimentPayload | dict[str, Any] | None = None
 
 
 class SavedArtifactSummary(BaseModel):

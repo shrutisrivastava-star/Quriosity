@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quriosity.app/schemas/simulation-result.v1.schema.json",
+  "title": "Quriosity Normalized Simulation Result v1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "result_schema_version",
+    "job_id",
+    "status",
+    "input_type",
+    "circuit_schema_version",
+    "simulator_name",
+    "execution_mode",
+    "simulator_method",
+    "num_qubits",
+    "num_clbits",
+    "measurement_mapping",
+    "capabilities",
+    "warnings",
+    "timing",
+    "errors"
+  ],
+  "properties": {
+    "result_schema_version": { "const": "1.0" },
+    "job_id": { "type": "string", "minLength": 1 },
+    "status": {
+      "type": "string",
+      "enum": ["succeeded", "failed", "timed_out", "cancelled"]
+    },
+    "input_type": {
+      "type": "string",
+      "enum": ["circuit_ir", "qiskit_subset"]
+    },
+    "source_revision": { "type": ["integer", "null"], "minimum": 1 },
+    "circuit_schema_version": { "const": "1.0" },
+    "simulator_name": { "const": "qiskit_aer" },
+    "simulator_version": { "type": ["string", "null"] },
+    "qiskit_version": { "type": ["string", "null"] },
+    "execution_mode": {
+      "type": "string",
+      "enum": ["shot_based", "statevector", "validation_only"]
+    },
+    "simulator_method": { "type": "string" },
+    "num_qubits": { "type": "integer", "minimum": 1 },
+    "num_clbits": { "type": "integer", "minimum": 0 },
+    "shots": { "type": ["integer", "null"], "minimum": 1 },
+    "completed_shots": { "type": ["integer", "null"], "minimum": 0 },
+    "counts": {
+      "type": ["object", "null"],
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "observed_probabilities": {
+      "type": ["object", "null"],
+      "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+    },
+    "amplitudes": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["index", "basis_state", "real", "imag", "probability", "phase_radians"],
+        "properties": {
+          "index": { "type": "integer", "minimum": 0 },
+          "basis_state": { "type": "string" },
+          "real": { "type": "number" },
+          "imag": { "type": "number" },
+          "probability": { "type": "number", "minimum": 0, "maximum": 1 },
+          "phase_radians": { "type": "number" }
+        }
+      }
+    },
+    "norm_squared": { "type": ["number", "null"] },
+    "basis_order": {
+      "type": ["string", "null"],
+      "description": "Qiskit little-endian qubit basis ordering q_{n-1}...q_0 (q0 is rightmost)."
+    },
+    "classical_bit_order": {
+      "type": ["string", "null"],
+      "description": "Qiskit big-endian classical register ordering c_{n-1}...c_0 (c0 is rightmost)."
+    },
+    "measurement_mapping": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation_id", "qubit", "clbit", "order_index"],
+        "properties": {
+          "operation_id": { "type": "string" },
+          "qubit": { "type": "integer", "minimum": 0 },
+          "clbit": { "type": "integer", "minimum": 0 },
+          "order_index": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supports_statevector",
+        "supports_shots",
+        "pre_measurement_statevector",
+        "has_measurements",
+        "exact_statevector_available"
+      ],
+      "properties": {
+        "supports_statevector": { "type": "boolean" },
+        "supports_shots": { "type": "boolean" },
+        "pre_measurement_statevector": { "type": "boolean" },
+        "has_measurements": { "type": "boolean" },
+        "exact_statevector_available": { "type": "boolean" }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["translation_ms", "simulation_ms", "total_ms", "started_at", "completed_at"],
+      "properties": {
+        "queue_wait_ms": { "type": ["number", "null"] },
+        "translation_ms": { "type": "number", "minimum": 0 },
+        "simulation_ms": { "type": "number", "minimum": 0 },
+        "total_ms": { "type": "number", "minimum": 0 },
+        "started_at": { "type": "string" },
+        "completed_at": { "type": "string" }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "line": { "type": ["integer", "null"] },
+          "column": { "type": ["integer", "null"] }
+        }
+      }
+    }
+  }
+}

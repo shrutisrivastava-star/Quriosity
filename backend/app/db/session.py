@@ -10,12 +10,15 @@ Transaction ownership policy:
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Any
 
-from fastapi import Request, status
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.core.errors import AppError
+try:
+    from fastapi import Request
+except ImportError:  # pragma: no cover - isolated worker venv omits FastAPI
+    Request = Any  # type: ignore[misc, assignment]
 
 
 def _is_query_timeout_error(exc: BaseException) -> bool:
@@ -42,6 +45,10 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
 
 async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
     """Yield one independent request-scoped `AsyncSession` with safe rollback & close."""
+    from fastapi import status
+
+    from app.core.errors import AppError
+
     session_factory: async_sessionmaker[AsyncSession] | None = getattr(
         request.app.state,
         "db_session_factory",

@@ -223,11 +223,33 @@ class Settings(BaseSettings):
     auth_rate_limit_window_seconds: int = 60
     curriculum_cache_ttl_seconds: float = 60.0
 
-    # Configurable Circuit Studio / IR v1 safety limits (provisional until Phase 3).
+    # Configurable Circuit Studio / IR v1 safety limits (ADR-004 / ADR-008).
     circuit_max_qubits: int = 16
     circuit_max_clbits: int = 16
     circuit_max_operations: int = 500
     circuit_max_payload_bytes: int = 131_072
+
+    # Simulation Engine & Worker coordinator limits (Phase 3, ADR-003 / ADR-008).
+    simulation_require_active_worker: bool = True
+    simulation_worker_heartbeat_ttl_seconds: float = 30.0
+    simulation_statevector_max_qubits: int = 12
+    simulation_max_shots: int = 8192
+    simulation_max_wall_time_seconds: float = 15.0
+    simulation_max_result_bytes: int = 524_288
+    simulation_user_max_running: int = 2
+    simulation_user_max_active: int = 5
+    simulation_rate_limit_max_requests: int = 20
+    simulation_rate_limit_window_seconds: int = 60
+    simulation_retention_days: int = 30
+
+    worker_runner_backend: Literal["docker", "restricted_subprocess"] = "restricted_subprocess"
+    worker_docker_image: str = "quriosity-worker-runner:latest"
+    worker_max_concurrent_jobs: int = 2
+    worker_memory_mb: int = 512
+    worker_lease_seconds: int = 30
+    worker_heartbeat_interval_seconds: float = 8.0
+    worker_poll_interval_seconds: float = 1.0
+    worker_max_attempts: int = 2
 
     _ephemeral_dev_jwt_secret: str | None = PrivateAttr(default=None)
 
@@ -348,6 +370,12 @@ class Settings(BaseSettings):
                 raise ValueError("DEV_ACCESS_TOKEN_TTL_SECONDS is forbidden in production.")
             if self.cookie_secure is False:
                 raise ValueError("COOKIE_SECURE cannot be false in production.")
+            if "worker_runner_backend" not in self.model_fields_set:
+                self.worker_runner_backend = "docker"
+            elif self.worker_runner_backend != "docker":
+                raise ValueError(
+                    "Production WORKER_RUNNER_BACKEND must be 'docker' for container isolation."
+                )
             raw_secret = self.jwt_secret_key.get_secret_value() if self.jwt_secret_key else ""
             if not is_valid_hex_256_secret(raw_secret):
                 raise ValueError(
