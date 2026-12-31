@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Compass,
   List,
   LogIn,
   PanelLeftClose,
@@ -356,6 +357,58 @@ export function LessonReaderPage() {
 
           {/* Validated structured content blocks */}
           <LessonContentRenderer blocks={lesson.content_blocks} />
+
+          {/* Contextual Visualization Lab deep-link for core interactive concepts */}
+          {(() => {
+            const lessonDemoMap: Record<string, { demoId: string; label: string }> = {
+              superposition: {
+                demoId: 'hadamard-superposition',
+                label: 'Hadamard Superposition |+⟩ (3D Bloch & Probabilities)',
+              },
+              'measurement-and-probability': {
+                demoId: 'hadamard-superposition',
+                label: 'Measurement Sampling & Born Probabilities',
+              },
+              'fundamental-quantum-gates': {
+                demoId: 'hzh-interference',
+                label: 'Gate-by-Gate Interference (H -> Z -> H)',
+              },
+              'the-bloch-sphere': {
+                demoId: 's-t-phase-gates',
+                label: 'Bloch Azimuthal Rotations (H + S + T)',
+              },
+              entanglement: {
+                demoId: 'bell-entanglement',
+                label: 'Bell State |Φ+⟩ Entanglement & Reduced Subsystems',
+              },
+              'composite-systems-and-tensor-products': {
+                demoId: 'ghz-entanglement',
+                label: '3-Qubit GHZ Amplitudes & Partial Trace',
+              },
+            };
+            const matched = lessonDemoMap[lesson.slug];
+            if (!matched) return null;
+            return (
+              <div className="mt-6 rounded-[var(--q-radius-panel)] border border-[var(--q-cyan)]/35 bg-[var(--q-surface-raised)] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[var(--q-cyan)] uppercase">
+                    <Compass aria-hidden="true" className="h-3.5 w-3.5" />
+                    <span>Interactive Visualization</span>
+                  </div>
+                  <p className="m-0 text-xs text-[var(--q-text-secondary)]">
+                    Explore{' '}
+                    <strong className="text-[var(--q-text-primary)]">{matched.label}</strong> with
+                    live 3D Bloch coordinates, probability comparisons, and gate evolution.
+                  </p>
+                </div>
+                <Link to={`/visualize?demo=${encodeURIComponent(matched.demoId)}`}>
+                  <Button variant="secondary" size="compact">
+                    Open in Visualization Lab →
+                  </Button>
+                </Link>
+              </div>
+            );
+          })()}
 
           {/* Sources */}
           <LessonSourcesList items={lesson.sources} />

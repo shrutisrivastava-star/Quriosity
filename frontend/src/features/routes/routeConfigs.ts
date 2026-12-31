@@ -1,19 +1,6 @@
 import type { FeatureEntryProps } from './FeatureEntryPage';
 
-export const PUBLIC_FEATURE_ENTRIES: Record<'visualize' | 'mentor', FeatureEntryProps> = {
-  visualize: {
-    eyebrow: 'Visualization Lab',
-    title: 'Quantum Visualization Lab',
-    description:
-      'Scientific inspection views for simulation outputs, statevectors, complex amplitudes, measurement probabilities, and single-qubit pure states.',
-    accessNote:
-      'Visualization Lab is coming soon. Full simulation histograms, amplitude tables, and stepwise inspection are under development alongside the interactive single-qubit Bloch preview on the home page.',
-    plannedCapabilities: [
-      'Theoretical statevectors and finite-shot measurement histograms clearly separated.',
-      'Bloch sphere visualizations reserved for supported single-qubit pure states.',
-      'Honest capability indicators for entangled or mixed multi-qubit states.',
-    ],
-  },
+export const PUBLIC_FEATURE_ENTRIES: Record<'mentor', FeatureEntryProps> = {
   mentor: {
     eyebrow: 'AI Quantum Mentor',
     title: 'AI Quantum Mentor, Explainer & Debugger',

@@ -119,6 +119,7 @@ export interface SimulationRunSummary {
 export interface SimulationRunDetail extends SimulationRunSummary {
   result_schema_version: string;
   result: NormalizedSimulationResult | null;
+  circuit_snapshot?: CanonicalCircuitIR | null;
   config: Record<string, unknown>;
   retention_expires_at: string;
 }

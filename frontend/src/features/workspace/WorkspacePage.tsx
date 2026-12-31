@@ -652,10 +652,15 @@ export function WorkspacePage() {
                         {run.requested_shots ? ` · ${run.requested_shots} shots` : ''}
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] text-[var(--q-text-tertiary)]">
-                      {run.duration_ms !== null ? `${run.duration_ms.toFixed(1)} ms · ` : ''}
-                      {formatUpdatedAt(run.created_at)}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-mono text-[11px] text-[var(--q-text-tertiary)]">
+                        {run.duration_ms !== null ? `${run.duration_ms.toFixed(1)} ms · ` : ''}
+                        {formatUpdatedAt(run.created_at)}
+                      </span>
+                      <TextLink to={`/visualize/${run.id}`} subtle className="font-mono text-xs">
+                        Visualize →
+                      </TextLink>
+                    </div>
                   </li>
                 ))}
               </ul>

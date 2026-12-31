@@ -25,6 +25,7 @@ import {
   useBlocker,
   useLocation,
   useNavigate,
+  useNavigationType,
   useParams,
 } from 'react-router-dom';
 import { Stack } from '../../components/layout';
@@ -49,8 +50,11 @@ import { defaultStudioApi } from '../../lib/api/studio';
 import { useAuth } from '../../lib/auth/useAuth';
 import {
   canonicalJsonForFingerprint,
-  storeCodeLabToStudioHandoff,
+  clearCodeLabReturnSnapshot,
   consumeStudioToCodeLabHandoff,
+  peekCodeLabReturnSnapshot,
+  storeCodeLabReturnSnapshot,
+  storeCodeLabToStudioHandoff,
 } from '../simulation/handoff';
 import { SimulationResultsPanel } from '../simulation/SimulationResultsPanel';
 import { useSimulationRunner } from '../simulation/useSimulationRunner';
@@ -116,29 +120,57 @@ function CodeLabDataRouterBlocker({
 export function CodeLabPage() {
   const { experimentId } = useParams<{ experimentId?: string }>();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const navigate = useNavigate();
   const { user, isAuthenticated, withAccessToken } = useAuth();
   const { pushToast } = useToast();
 
-  const [experimentName, setExperimentName] = useState('Bell State');
-  const [source, setSource] = useState<string>(FALLBACK_STARTER_SOURCE);
-  const [savedRevision, setSavedRevision] = useState<number | null>(null);
-  const [savedArtifactId, setSavedArtifactId] = useState<string | null>(experimentId ?? null);
-  const [savedBaselineKey, setSavedBaselineKey] = useState<string>('');
+  const shouldRestoreFromVisualize =
+    Boolean((location.state as { restoreFromVisualize?: boolean } | null)?.restoreFromVisualize) ||
+    (navigationType === 'POP' && location.key !== 'default');
+
+  const initialReturnSnap =
+    user && isAuthenticated && shouldRestoreFromVisualize
+      ? peekCodeLabReturnSnapshot(user.id, experimentId ?? null)
+      : null;
+
+  const [experimentName, setExperimentName] = useState(
+    () => initialReturnSnap?.name ?? 'Bell State',
+  );
+  const [source, setSource] = useState<string>(
+    () => initialReturnSnap?.source ?? FALLBACK_STARTER_SOURCE,
+  );
+  const [savedRevision, setSavedRevision] = useState<number | null>(
+    () => initialReturnSnap?.revision ?? null,
+  );
+  const [savedArtifactId, setSavedArtifactId] = useState<string | null>(
+    () => initialReturnSnap?.artifactId ?? experimentId ?? null,
+  );
+  const [savedBaselineKey, setSavedBaselineKey] = useState<string>(
+    () => initialReturnSnap?.savedBaselineKey ?? '',
+  );
   const [saving, setSaving] = useState(false);
-  const [loadingArtifact, setLoadingArtifact] = useState(Boolean(experimentId));
+  const [loadingArtifact, setLoadingArtifact] = useState(
+    () => Boolean(experimentId) && !initialReturnSnap,
+  );
   const [artifactError, setArtifactError] = useState<string | null>(null);
 
   const [examples, setExamples] = useState<CodeLabExampleItem[]>([]);
   const [selectedExampleId, setSelectedExampleId] = useState<string>('');
-  const [executionMode, setExecutionMode] = useState<ExecutionMode>('shot_based');
-  const [shots, setShots] = useState<number>(1024);
-  const [preMeasOptIn, setPreMeasOptIn] = useState<boolean>(false);
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>(
+    () => initialReturnSnap?.executionMode ?? 'shot_based',
+  );
+  const [shots, setShots] = useState<number>(() => initialReturnSnap?.shots ?? 1024);
+  const [preMeasOptIn, setPreMeasOptIn] = useState<boolean>(
+    () => initialReturnSnap?.preMeasOptIn ?? false,
+  );
 
   const [converting, setConverting] = useState(false);
   const [conversion, setConversion] = useState<FromQiskitSubsetData | null>(null);
   const [convertError, setConvertError] = useState<string | null>(null);
-  const [rightTab, setRightTab] = useState<'results' | 'circuit' | 'guide'>('circuit');
+  const [rightTab, setRightTab] = useState<'results' | 'circuit' | 'guide'>(() =>
+    initialReturnSnap ? 'results' : 'circuit',
+  );
   const [mobileView, setMobileView] = useState<'editor' | 'output' | 'examples'>('editor');
 
   const mountedRef = useRef(true);
@@ -206,9 +238,24 @@ export function CodeLabPage() {
     return () => controller.abort();
   }, []);
 
-  // Consume one-time Studio -> Code Lab handoff or guest draft on initial mount (when not opening an artifact).
+  // Consume one-time Studio -> Code Lab handoff, return snapshot cleanup, or guest draft on initial mount.
   useEffect(() => {
     if (experimentId) return;
+    if (!shouldRestoreFromVisualize) {
+      clearCodeLabReturnSnapshot();
+    } else if (isAuthenticated && user) {
+      const returnSnap = peekCodeLabReturnSnapshot(user.id, null);
+      if (returnSnap) {
+        setExperimentName(returnSnap.name);
+        setSource(returnSnap.source);
+        setExecutionMode(returnSnap.executionMode);
+        setShots(returnSnap.shots);
+        setPreMeasOptIn(returnSnap.preMeasOptIn);
+        setRightTab('results');
+        const t = window.setTimeout(() => clearCodeLabReturnSnapshot(), 250);
+        return () => window.clearTimeout(t);
+      }
+    }
     const handoff = consumeStudioToCodeLabHandoff();
     if (handoff) {
       setExperimentName(handoff.name);
@@ -242,7 +289,7 @@ export function CodeLabPage() {
     } catch {
       // Ignore invalid session storage draft.
     }
-  }, [experimentId, pushToast]);
+  }, [experimentId, isAuthenticated, user, shouldRestoreFromVisualize, pushToast]);
 
   // Clear owner-scoped state immediately upon logout or account switch.
   useEffect(() => {
@@ -270,6 +317,27 @@ export function CodeLabPage() {
     if (!experimentId || !isAuthenticated || !user) {
       setLoadingArtifact(false);
       return;
+    }
+    const returnSnap = shouldRestoreFromVisualize
+      ? peekCodeLabReturnSnapshot(user.id, experimentId)
+      : null;
+    if (!shouldRestoreFromVisualize) {
+      clearCodeLabReturnSnapshot();
+    }
+    if (returnSnap) {
+      setSavedArtifactId(experimentId);
+      setSavedRevision(returnSnap.revision);
+      setSavedBaselineKey(returnSnap.savedBaselineKey);
+      setExperimentName(returnSnap.name);
+      setSource(returnSnap.source);
+      setExecutionMode(returnSnap.executionMode);
+      setShots(returnSnap.shots);
+      setPreMeasOptIn(returnSnap.preMeasOptIn);
+      setRightTab('results');
+      setLoadingArtifact(false);
+      void refreshRecentRuns();
+      const t = window.setTimeout(() => clearCodeLabReturnSnapshot(), 250);
+      return () => window.clearTimeout(t);
     }
     const uid = user.id;
     const controller = new AbortController();
@@ -305,7 +373,14 @@ export function CodeLabPage() {
       }
     })();
     return () => controller.abort();
-  }, [experimentId, isAuthenticated, user, withAccessToken, refreshRecentRuns]);
+  }, [
+    experimentId,
+    isAuthenticated,
+    user,
+    shouldRestoreFromVisualize,
+    withAccessToken,
+    refreshRecentRuns,
+  ]);
 
   // Live debounced AST conversion & IR verification on edits.
   const runConversion = useCallback(async (srcText: string, nameHint: string) => {
@@ -825,6 +900,36 @@ export function CodeLabPage() {
                           isResultStale={isResultStale}
                           onRetry={() => void handleRunSimulation()}
                           onCancel={() => void cancelActiveRun()}
+                          onVisualize={
+                            activeRun && user
+                              ? () => {
+                                  storeCodeLabReturnSnapshot({
+                                    userId: user.id,
+                                    artifactId: savedArtifactId,
+                                    revision: savedRevision,
+                                    savedBaselineKey,
+                                    name: experimentName,
+                                    source,
+                                    executionMode,
+                                    shots,
+                                    preMeasOptIn,
+                                  });
+                                  bypassNavRef.current = true;
+                                  navigate(`/visualize/${activeRun.id}`, {
+                                    state: {
+                                      fromLabel: 'Code Lab',
+                                      fromPath: savedArtifactId
+                                        ? `/code-lab/experiments/${savedArtifactId}`
+                                        : '/code-lab',
+                                      sourceStale: isResultStale,
+                                    },
+                                  });
+                                  window.setTimeout(() => {
+                                    bypassNavRef.current = false;
+                                  }, 0);
+                                }
+                              : undefined
+                          }
                           onSelectRecentRun={(rid) => void loadRunById(rid)}
                         />
                       )}

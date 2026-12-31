@@ -37,6 +37,11 @@ const CodeLabPage = lazy(() =>
     default: m.CodeLabPage,
   })),
 );
+const VisualizationLabPage = lazy(() =>
+  import('../features/visualization/VisualizationLabPage').then((m) => ({
+    default: m.VisualizationLabPage,
+  })),
+);
 
 const DevDesignReferencePage = import.meta.env.DEV
   ? lazy(() => import('../features/design-reference/DesignReferencePage'))
@@ -139,8 +144,34 @@ export function renderAppRouteElements({
       <Route
         path="/visualize"
         element={
-          <AppShell width="reading">
-            <FeatureEntryPage {...PUBLIC_FEATURE_ENTRIES.visualize} />
+          <AppShell width="wide" compact>
+            <Suspense
+              fallback={
+                <LoadingState
+                  label="Loading Visualization Lab…"
+                  description="Preparing 3D Bloch sphere, probability distributions, and statevector tools."
+                />
+              }
+            >
+              <VisualizationLabPage />
+            </Suspense>
+          </AppShell>
+        }
+      />
+      <Route
+        path="/visualize/:runId"
+        element={
+          <AppShell width="wide" compact>
+            <Suspense
+              fallback={
+                <LoadingState
+                  label="Loading simulation visualization…"
+                  description="Preparing quantum visualization views for your persisted simulation run."
+                />
+              }
+            >
+              <VisualizationLabPage />
+            </Suspense>
           </AppShell>
         }
       />

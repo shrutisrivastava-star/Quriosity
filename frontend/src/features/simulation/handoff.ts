@@ -1,7 +1,10 @@
 import { serializeCircuit, type CanonicalCircuitIR } from '../studio/circuitIr';
+import type { ExecutionMode } from '../../lib/api/simulation';
 
 const STUDIO_TO_CODE_KEY = 'quriosity.handoff.studioToCode.v1';
 const CODE_TO_STUDIO_KEY = 'quriosity.handoff.codeToStudio.v1';
+const STUDIO_RETURN_KEY = 'quriosity.handoff.studioReturn.v1';
+const CODELAB_RETURN_KEY = 'quriosity.handoff.codeLabReturn.v1';
 
 export interface StudioToCodeLabHandoff {
   name: string;
@@ -69,10 +72,156 @@ export function consumeCodeLabToStudioHandoff(): CanonicalCircuitIR | null {
   }
 }
 
+export interface StudioReturnSnapshot {
+  userId: string;
+  artifactId: string | null;
+  revision: number | null;
+  circuit: CanonicalCircuitIR;
+  savedCircuit: CanonicalCircuitIR | null;
+  dirty: boolean;
+  createdAt: number;
+}
+
+export interface CodeLabReturnSnapshot {
+  userId: string;
+  artifactId: string | null;
+  revision: number | null;
+  savedBaselineKey: string;
+  name: string;
+  source: string;
+  executionMode: ExecutionMode;
+  shots: number;
+  preMeasOptIn: boolean;
+  createdAt: number;
+}
+
+export function storeStudioReturnSnapshot(snapshot: Omit<StudioReturnSnapshot, 'createdAt'>): void {
+  try {
+    sessionStorage.setItem(
+      STUDIO_RETURN_KEY,
+      JSON.stringify({ ...snapshot, createdAt: Date.now() }),
+    );
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
+
+export function peekStudioReturnSnapshot(
+  userId: string,
+  artifactId: string | null,
+): StudioReturnSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(STUDIO_RETURN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StudioReturnSnapshot>;
+    if (parsed.userId !== userId || (parsed.artifactId ?? null) !== (artifactId ?? null)) {
+      return null;
+    }
+    if (parsed.circuit && typeof parsed.circuit.num_qubits === 'number') {
+      return {
+        userId,
+        artifactId: parsed.artifactId ?? null,
+        revision: typeof parsed.revision === 'number' ? parsed.revision : null,
+        circuit: parsed.circuit,
+        savedCircuit:
+          parsed.savedCircuit && typeof parsed.savedCircuit.num_qubits === 'number'
+            ? parsed.savedCircuit
+            : null,
+        dirty: Boolean(parsed.dirty),
+        createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : Date.now(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStudioReturnSnapshot(): void {
+  try {
+    sessionStorage.removeItem(STUDIO_RETURN_KEY);
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
+
+export function consumeStudioReturnSnapshot(
+  userId: string,
+  artifactId: string | null,
+): StudioReturnSnapshot | null {
+  const snap = peekStudioReturnSnapshot(userId, artifactId);
+  clearStudioReturnSnapshot();
+  return snap;
+}
+
+export function storeCodeLabReturnSnapshot(
+  snapshot: Omit<CodeLabReturnSnapshot, 'createdAt'>,
+): void {
+  try {
+    sessionStorage.setItem(
+      CODELAB_RETURN_KEY,
+      JSON.stringify({ ...snapshot, createdAt: Date.now() }),
+    );
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
+
+export function peekCodeLabReturnSnapshot(
+  userId: string,
+  artifactId: string | null,
+): CodeLabReturnSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(CODELAB_RETURN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CodeLabReturnSnapshot>;
+    if (parsed.userId !== userId || (parsed.artifactId ?? null) !== (artifactId ?? null)) {
+      return null;
+    }
+    if (typeof parsed.source === 'string' && typeof parsed.name === 'string') {
+      return {
+        userId,
+        artifactId: parsed.artifactId ?? null,
+        revision: typeof parsed.revision === 'number' ? parsed.revision : null,
+        savedBaselineKey:
+          typeof parsed.savedBaselineKey === 'string' ? parsed.savedBaselineKey : '',
+        name: parsed.name,
+        source: parsed.source,
+        executionMode: parsed.executionMode ?? 'shot_based',
+        shots: typeof parsed.shots === 'number' ? parsed.shots : 1024,
+        preMeasOptIn: Boolean(parsed.preMeasOptIn),
+        createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : Date.now(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearCodeLabReturnSnapshot(): void {
+  try {
+    sessionStorage.removeItem(CODELAB_RETURN_KEY);
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
+
+export function consumeCodeLabReturnSnapshot(
+  userId: string,
+  artifactId: string | null,
+): CodeLabReturnSnapshot | null {
+  const snap = peekCodeLabReturnSnapshot(userId, artifactId);
+  clearCodeLabReturnSnapshot();
+  return snap;
+}
+
 export function clearSimulationHandoffs(): void {
   try {
     sessionStorage.removeItem(STUDIO_TO_CODE_KEY);
     sessionStorage.removeItem(CODE_TO_STUDIO_KEY);
+    sessionStorage.removeItem(STUDIO_RETURN_KEY);
+    sessionStorage.removeItem(CODELAB_RETURN_KEY);
   } catch {
     // Ignore storage errors cleanly.
   }

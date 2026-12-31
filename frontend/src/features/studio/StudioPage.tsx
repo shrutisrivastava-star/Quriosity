@@ -15,6 +15,7 @@ import {
   useBlocker,
   useLocation,
   useNavigate,
+  useNavigationType,
   useParams,
   useSearchParams,
 } from 'react-router-dom';
@@ -35,7 +36,10 @@ import { defaultStudioApi } from '../../lib/api/studio';
 import { useAuth } from '../../lib/auth/useAuth';
 import {
   canonicalJsonForFingerprint,
+  clearStudioReturnSnapshot,
   consumeCodeLabToStudioHandoff,
+  peekStudioReturnSnapshot,
+  storeStudioReturnSnapshot,
   storeStudioToCodeLabHandoff,
 } from '../simulation/handoff';
 import { SimulationResultsPanel } from '../simulation/SimulationResultsPanel';
@@ -140,7 +144,11 @@ export function StudioPage() {
   const { circuitId } = useParams<{ circuitId?: string }>();
   const [searchParams] = useSearchParams();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const navigate = useNavigate();
+  const shouldRestoreFromVisualize =
+    Boolean((location.state as { restoreFromVisualize?: boolean } | null)?.restoreFromVisualize) ||
+    (navigationType === 'POP' && location.key !== 'default');
   const { isAuthenticated, isInitializing, user, withAccessToken } = useAuth();
   const { pushToast } = useToast();
 
@@ -356,6 +364,23 @@ export function StudioPage() {
       setLoadingArtifact(false);
       setLoadError(null);
       setLoadNotFound(false);
+      if (!isInitializing && isAuthenticated && user) {
+        if (!shouldRestoreFromVisualize) {
+          clearStudioReturnSnapshot();
+        } else {
+          const returnSnap = peekStudioReturnSnapshot(user.id, null);
+          if (returnSnap) {
+            dispatch({
+              type: 'LOAD_NEW_CIRCUIT',
+              circuit: returnSnap.circuit,
+              markDirty: returnSnap.dirty,
+            });
+            setPanelTab('simulation');
+            const t = window.setTimeout(() => clearStudioReturnSnapshot(), 250);
+            return () => window.clearTimeout(t);
+          }
+        }
+      }
       return;
     }
     if (isInitializing) {
@@ -369,6 +394,31 @@ export function StudioPage() {
       }, 0);
       return;
     }
+    if (user) {
+      if (!shouldRestoreFromVisualize) {
+        clearStudioReturnSnapshot();
+      } else {
+        const returnSnap = peekStudioReturnSnapshot(user.id, circuitId);
+        if (returnSnap && returnSnap.revision !== null) {
+          editEpochRef.current += 1;
+          dispatch({
+            type: 'LOAD_SAVED_ARTIFACT',
+            artifactId: circuitId,
+            revision: returnSnap.revision,
+            circuit: returnSnap.savedCircuit ?? returnSnap.circuit,
+          });
+          if (returnSnap.dirty) {
+            dispatch({ type: 'APPLY_CIRCUIT', circuit: returnSnap.circuit });
+          }
+          setPanelTab('simulation');
+          setLoadingArtifact(false);
+          setLoadError(null);
+          setLoadNotFound(false);
+          const t = window.setTimeout(() => clearStudioReturnSnapshot(), 250);
+          return () => window.clearTimeout(t);
+        }
+      }
+    }
     // Do not overwrite in-memory edits (including edits typed during first save) right after create->URL transition.
     if (justSavedArtifactIdRef.current === circuitId) {
       justSavedArtifactIdRef.current = null;
@@ -380,7 +430,16 @@ export function StudioPage() {
     const controller = new AbortController();
     void loadSavedCircuit(circuitId, controller.signal);
     return () => controller.abort();
-  }, [circuitId, isInitializing, isAuthenticated, location.pathname, navigate, loadSavedCircuit]);
+  }, [
+    circuitId,
+    isInitializing,
+    isAuthenticated,
+    user,
+    shouldRestoreFromVisualize,
+    location.pathname,
+    navigate,
+    loadSavedCircuit,
+  ]);
 
   // Keep guest draft strictly synchronized with intended guest edits; clear when returning to clean baseline.
   useEffect(() => {
@@ -1270,6 +1329,33 @@ export function StudioPage() {
                       );
                     }}
                     onCancel={() => void cancelActiveRun()}
+                    onVisualize={
+                      activeRun && user
+                        ? () => {
+                            storeStudioReturnSnapshot({
+                              userId: user.id,
+                              artifactId: state.artifactId,
+                              revision: state.revision,
+                              circuit: state.present,
+                              savedCircuit: state.savedCircuit,
+                              dirty,
+                            });
+                            bypassNavBlockRef.current = true;
+                            navigate(`/visualize/${activeRun.id}`, {
+                              state: {
+                                fromLabel: 'Circuit Studio',
+                                fromPath: state.artifactId
+                                  ? `/studio/circuits/${state.artifactId}`
+                                  : '/studio',
+                                sourceStale: simResultStale,
+                              },
+                            });
+                            window.setTimeout(() => {
+                              bypassNavBlockRef.current = false;
+                            }, 0);
+                          }
+                        : undefined
+                    }
                     onSelectRecentRun={(rid) => void loadRunById(rid)}
                   />
                 ) : (

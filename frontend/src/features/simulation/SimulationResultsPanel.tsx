@@ -1,4 +1,4 @@
-import { AlertTriangle, Cpu, Play, Square, Timer } from 'lucide-react';
+import { AlertTriangle, Compass, Cpu, Play, Square, Timer } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert, Badge, Button, Surface } from '../../components/ui';
 import type { SimulationRunDetail, SimulationRunSummary } from '../../lib/api/simulation';
@@ -13,6 +13,7 @@ interface SimulationResultsPanelProps {
   isResultStale: boolean;
   onRetry?: () => void;
   onCancel?: () => void;
+  onVisualize?: () => void;
   onSelectRecentRun?: (runId: string) => void;
 }
 
@@ -52,6 +53,7 @@ export function SimulationResultsPanel({
   isResultStale,
   onRetry,
   onCancel,
+  onVisualize,
   onSelectRecentRun,
 }: SimulationResultsPanelProps) {
   const [amplitudeFilter, setAmplitudeFilter] = useState<'nonzero' | 'all'>('nonzero');
@@ -134,6 +136,16 @@ export function SimulationResultsPanel({
                   <Timer aria-hidden="true" className="h-3.5 w-3.5 text-[var(--q-sea-green)]" />
                   {activeRun.duration_ms.toFixed(1)} ms
                 </span>
+              )}
+              {onVisualize && (
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  onClick={onVisualize}
+                  leadingIcon={<Compass aria-hidden="true" className="h-3.5 w-3.5" />}
+                >
+                  Visualize Results
+                </Button>
               )}
               {isActiveNonTerminal && onCancel && (
                 <Button
